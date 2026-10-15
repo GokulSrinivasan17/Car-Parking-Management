@@ -129,17 +129,19 @@ const extractFromText = (message) => {
         if (unsupportedMatch) extracted.vehicleType = unsupportedMatch[1];
     }
 
-    // 2. Vehicle Registration Plate (handles TN38AB1234, TN 38 AB 1234, KA01MJ5000, etc.)
-    const spacedPlateMatch = text.match(/\b([A-Za-z]{2}\s*[0-9]{1,2}\s*[A-Za-z]{0,3}\s*[0-9]{4})\b/i);
+    const RESERVED_WORDS = ['NUMBER', 'VEHICLE', 'CAR', 'BIKE', 'PLATE', 'REGISTRATION', 'CANCEL', 'STOP', 'ABORT', 'YES', 'CONFIRM', 'NO', 'TODAY', 'TOMORROW', 'DAYS', 'DAY', 'HOURS', 'HOUR'];
+
+    // 2. Vehicle Registration Plate (handles TN38AB1234, TN-38-AB-1234, TN 38 AB 1234, KA01MJ5000, DL 1C 1234, etc.)
+    const standardPlateMatch = text.match(/\b([A-Za-z]{2}[-\s]*[0-9]{1,2}[-\s]*[A-Za-z]{0,3}[-\s]*[0-9]{1,4})\b/i);
     const labeledPlateMatch = text.match(/(?:vehicle\s+(?:number|no|plate|reg)[:\s]*|vehicle[:\s]+|plate[:\s]*)([A-Za-z0-9\s-]{2,18})/i);
-    if (spacedPlateMatch) {
-        const candidate = spacedPlateMatch[1].replace(/\s+/g, '').toUpperCase();
-        if (!['NUMBER', 'VEHICLE', 'CAR', 'BIKE', 'PLATE', 'REGISTRATION'].includes(candidate)) {
+    if (standardPlateMatch) {
+        const candidate = standardPlateMatch[1].replace(/[\s-]+/g, '').toUpperCase();
+        if (!RESERVED_WORDS.includes(candidate)) {
             extracted.vehicleNumber = candidate;
         }
     } else if (labeledPlateMatch) {
         const candidate = labeledPlateMatch[1].replace(/[^A-Za-z0-9-]/g, '').toUpperCase();
-        if (!['NUMBER', 'VEHICLE', 'CAR', 'BIKE', 'PLATE', 'REGISTRATION'].includes(candidate)) {
+        if (!RESERVED_WORDS.includes(candidate)) {
             extracted.vehicleNumber = candidate;
         }
     }
@@ -177,7 +179,7 @@ const extractFromText = (message) => {
     // 6. Explicit Intent hints
     if (/\b(show my bookings|my bookings|what bookings|parking history|booking history|where is my booking|do i have an active booking)\b/i.test(text)) {
         extracted.intent = 'booking_history';
-    } else if (/\b(cancel my booking|cancel booking|cancel reservation|cancel slot)\b/i.test(text)) {
+    } else if (/\b(cancel my booking|cancel booking|cancel reservation|cancel slot|cancel my slot|cancel my reservation|cancel ticket|i want to cancel|want to cancel|please cancel)\b/i.test(text) || (/\bTKT[A-Z0-9]+\b/i.test(text) && /\bcancel\b/i.test(text))) {
         extracted.intent = 'cancellation';
     } else if (/\b(available|availability|is slot|are there any slots|slots available)\b/i.test(text)) {
         extracted.intent = 'availability';
@@ -202,6 +204,7 @@ const validateAndMergeBookingIntent = (rawExtracted = {}, priorState = {}, user 
     const validationIssues = [];
     const today = getTodayDateIST();
     const fallbackExtracted = extractFromText(message);
+    const RESERVED_WORDS = ['NUMBER', 'VEHICLE', 'CAR', 'BIKE', 'PLATE', 'REGISTRATION', 'CANCEL', 'STOP', 'ABORT', 'YES', 'CONFIRM', 'NO', 'TODAY', 'TOMORROW', 'DAYS', 'DAY', 'HOURS', 'HOUR'];
 
     // Start with prior state details if available
     const priorDetails = priorState.details || {};
@@ -232,15 +235,29 @@ const validateAndMergeBookingIntent = (rawExtracted = {}, priorState = {}, user 
     }
 
     // 2. Vehicle Number
-    const malformedPlateMatch = message.match(/(?:vehicle\s*(?:number|no|plate|reg)?\s*[:\s]*|plate\s*[:\s]*)([^a-zA-Z0-9\s,.;]{2,})/i);
-    const rawPlate = (rawExtracted.vehicleNumber || fallbackExtracted.vehicleNumber || priorDetails.vehicleNumber || '').trim();
+    const malformedPlateMatch = message.match(/(?:vehicle\s*(?:number|no|plate|reg)?\s*[:\s]*|plate\s*[:\s]*)([^a-zA-Z0-9\s,.;-]{2,})/i);
+    let rawPlate = (rawExtracted.vehicleNumber || fallbackExtracted.vehicleNumber || '').trim();
+
+    // Direct capture if awaiting vehicleNumber
+    if (!rawPlate && priorState.awaitingField === 'vehicleNumber') {
+        const cleanMsg = message.trim().replace(/^(my vehicle number is|my car number is|my bike number is|it is|number is|plate is|is)\s*/i, '').trim();
+        const candidate = cleanMsg.replace(/[^A-Za-z0-9-]/g, '').toUpperCase();
+        if (/^[A-Z0-9-]{2,15}$/.test(candidate) && !RESERVED_WORDS.includes(candidate)) {
+            rawPlate = candidate;
+        }
+    }
+
+    // Retain previously validated plate if no new plate was supplied
+    if (!rawPlate && priorDetails.vehicleNumber) {
+        rawPlate = priorDetails.vehicleNumber;
+    }
 
     if (malformedPlateMatch) {
         validationIssues.push(`Invalid vehicle number format '${malformedPlateMatch[1]}'. Registration must be 2-15 alphanumeric characters (e.g. TN38AB1234).`);
         details.vehicleNumber = null;
     } else if (rawPlate) {
         const sanitized = rawPlate.replace(/[^A-Za-z0-9-]/g, '').toUpperCase();
-        if (/^[A-Z0-9-]{2,15}$/.test(sanitized) && !['NUMBER', 'VEHICLE', 'CAR', 'BIKE', 'PLATE', 'REGISTRATION'].includes(sanitized)) {
+        if (/^[A-Z0-9-]{2,15}$/.test(sanitized) && !RESERVED_WORDS.includes(sanitized)) {
             details.vehicleNumber = sanitized;
         } else {
             validationIssues.push(`Invalid vehicle number format '${rawPlate}'. Registration must be 2-15 alphanumeric characters (e.g. TN38AB1234).`);
@@ -355,7 +372,7 @@ const validateAndMergeBookingIntent = (rawExtracted = {}, priorState = {}, user 
         validationIssues.length === 0;
 
     return {
-        intent: rawExtracted.intent || 'booking',
+        intent: (readyForAvailabilityCheck || awaitingField || details.vehicleType || details.vehicleNumber) ? 'booking' : (rawExtracted.intent || 'booking'),
         confidence: rawExtracted.confidence || 0.9,
         details,
         missingDetails,

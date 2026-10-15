@@ -25,6 +25,7 @@ const ParkSmartAI = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [bookingContext, setBookingContext] = useState(null);
   const inputRef = useRef(null);
+  const isSubmittingRef = useRef(false);
 
   const handleOpen = () => {
     setIsOpen(true);
@@ -43,7 +44,8 @@ const ParkSmartAI = () => {
 
   const handleSendMessage = async () => {
     const trimmed = inputValue.trim();
-    if (!trimmed || isLoading) return;
+    if (!trimmed || isLoading || isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
 
     // Append user message immediately
     const userMessage = {
@@ -82,10 +84,13 @@ const ParkSmartAI = () => {
         };
         setMessages((prev) => [...prev, assistantMessage]);
 
-        // Retain booking intent state across turns
-        if (data.bookingIntent && (data.bookingIntent.intent === 'booking' || data.bookingIntent.intent === 'booking_pending_confirmation')) {
+        // Retain booking intent state across turns, or clear on resolution/cancellation
+        const intent = data.bookingIntent?.intent;
+        const isClearingIntent = ['booking_confirmed', 'booking_cancelled', 'cancellation_confirmed', 'cancellation_aborted'].includes(intent) || (typeof intent === 'string' && intent.startsWith('cancellation_'));
+
+        if (data.bookingIntent && !isClearingIntent && (intent === 'booking' || intent === 'booking_pending_confirmation' || data.bookingIntent.awaitingField || data.bookingIntent.details)) {
           setBookingContext(data.bookingIntent);
-        } else if (data.bookingIntent && ['booking_confirmed', 'booking_cancelled'].includes(data.bookingIntent.intent)) {
+        } else if (isClearingIntent) {
           setBookingContext(null);
         }
       } else {
@@ -118,6 +123,7 @@ const ParkSmartAI = () => {
       ]);
     } finally {
       setIsLoading(false);
+      isSubmittingRef.current = false;
     }
   };
 

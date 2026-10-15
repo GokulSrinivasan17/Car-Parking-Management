@@ -386,14 +386,23 @@ const Dashboard = () => {
                       </td>
 
                       <td className="px-5 py-4 whitespace-nowrap text-right font-extrabold text-slate-900 text-sm">
-                        {formatCurrency(booking.totalAmount)}
+                        <div>{formatCurrency(booking.totalAmount)}</div>
+                        {booking.status === 'Cancelled' && (
+                          <div className="text-[10px] font-medium text-slate-400">Cancelled / ₹0 Paid</div>
+                        )}
+                        {booking.status === 'Rejected' && (
+                          <div className="text-[10px] font-medium text-rose-500">Rejected / Unpaid</div>
+                        )}
+                        {booking.status === 'Pending' && (
+                          <div className="text-[10px] font-medium text-amber-500">Estimated (Unpaid)</div>
+                        )}
                       </td>
 
                       <td className="px-5 py-4 whitespace-nowrap text-center">
                         <button
                           onClick={() => setSelectedBookingForReceipt(booking)}
                           className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50 border border-indigo-100 transition-colors inline-flex items-center gap-1 font-bold text-[11px]"
-                          title="View Tax Invoice"
+                          title={booking.status === 'Cancelled' ? "View Cancellation Record" : "View Receipt"}
                         >
                           <Receipt size={14} />
                           <span>View</span>

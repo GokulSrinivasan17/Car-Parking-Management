@@ -628,6 +628,9 @@ if (storeCleanupTimer.unref) {
 
 const setPendingBooking = (userId, data) => {
     if (!userId) return;
+    // Mutually exclusive: clear any pending cancellation for this user
+    pendingCancellationStore.delete(userId.toString());
+
     // Enforce memory bounds
     if (pendingBookingStore.size >= MAX_PENDING_STORE_ENTRIES) {
         pruneExpiredStore(pendingBookingStore);
@@ -662,6 +665,9 @@ const clearPendingBooking = (userId) => {
 
 const setPendingCancellation = (userId, data) => {
     if (!userId) return;
+    // Mutually exclusive: clear any pending booking for this user
+    pendingBookingStore.delete(userId.toString());
+
     if (pendingCancellationStore.size >= MAX_PENDING_STORE_ENTRIES) {
         pruneExpiredStore(pendingCancellationStore);
         if (pendingCancellationStore.size >= MAX_PENDING_STORE_ENTRIES) {
@@ -694,37 +700,43 @@ const clearPendingCancellation = (userId) => {
 
 /**
  * Detects whether user message is an explicit positive confirmation,
- * cancellation/rejection, change/modification, any slot request, or none.
+ * cancellation/rejection, explicit booking cancellation, change/modification, any slot request, or none.
  *
  * @param {string} message
- * @returns {'confirm' | 'cancel' | 'modify' | 'any_slot' | 'none'}
+ * @returns {'confirm' | 'cancel' | 'cancel_booking' | 'modify' | 'any_slot' | 'none'}
  */
 const detectConfirmationIntent = (message) => {
     const text = (message || '').trim().toLowerCase();
 
-    // 1. Any slot selection ("Any slot is fine", "any slot", etc.)
+    // 1. Explicit request to cancel an existing database booking or ticket
+    if (/\b(cancel my booking|cancel booking|cancel reservation|cancel my reservation|cancel ticket|cancel my slot|cancel the reservation)\b/i.test(text) ||
+        (/\btkt[a-z0-9]+\b/i.test(text) && /\bcancel\b/i.test(text))) {
+        return 'cancel_booking';
+    }
+
+    // 2. Any slot selection ("Any slot is fine", "any slot", etc.)
     if (/\b(any slot|any slot is fine|choose any slot|any available slot|whichever slot|any is fine)\b/i.test(text)) {
         return 'any_slot';
     }
 
-    // 2. Modification requests (e.g. "actually give me B2", "make it 3 days", "no, choose B1-01", "actually make it Saturday")
+    // 3. Modification requests (e.g. "actually give me B2", "make it 3 days", "no, choose B1-01", "actually make it Saturday")
     if (/\b(actually|instead|change to|give me|make it|switch to|choose)\b/i.test(text) ||
         /^(no,\s*(?:choose|give me|make it|change to|switch to|select))\b/i.test(text)) {
         return 'modify';
     }
 
-    // 3. Rejection / Cancellation
-    if (/^(no|nope|cancel|don't|dont|do not|not now|never mind|stop|abort|leave it|reject)\b/i.test(text) ||
-        /\b(don't book|dont book|do not book|cancel it|cancel this booking|cancel my booking|don't cancel|dont cancel)\b/i.test(text)) {
+    // 4. Rejection / Cancellation of pending proposal or current draft
+    if (/^(no|nope|cancel|cancel it|cancel this|don't|dont|do not|not now|never mind|stop|abort|leave it|reject)\b/i.test(text) ||
+        /\b(don't book|dont book|do not book|cancel it|cancel this booking|cancel proposal|abort booking|stop booking)\b/i.test(text)) {
         return 'cancel';
     }
 
-    // 4. Ambiguous questions / expressions - NOT confirmation!
+    // 5. Ambiguous questions / expressions - NOT confirmation!
     if (/\b(maybe|okay\?|ok\?|is it|what is|tell me|which|how much|can i|why)\b/i.test(text) && !/^(yes|confirm|book it)/i.test(text)) {
         return 'none';
     }
 
-    // 5. Explicit Confirmation
+    // 6. Explicit Confirmation
     if (/^(yes|yeah|yep|confirm|confirm it|confirm the booking|go ahead|book it|please book|please confirm|proceed|book now|sure, book it|yes please|sure)\b/i.test(text) ||
         /\b(confirm the booking|please confirm my booking|go ahead and book|yes confirm|yes please book)\b/i.test(text)) {
         return 'confirm';

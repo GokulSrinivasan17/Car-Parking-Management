@@ -159,6 +159,10 @@ const sanitizeBookingContext = (rawContext) => {
         }
     }
 
+    if ((clean.details || clean.awaitingField) && (!clean.intent || clean.intent === 'general')) {
+        clean.intent = 'booking';
+    }
+
     return Object.keys(clean).length > 0 ? clean : null;
 };
 
@@ -240,9 +244,12 @@ const chatWithAI = async (req, res) => {
             }
         }
 
+        const fallbackText = extractFromText(message);
+        const isExplicitCancellation = confirmationIntent === 'cancel_booking' || fallbackText.intent === 'cancellation';
+
         // 1B. Pending Booking Gate
         const pending = user ? getPendingBooking(user._id) : null;
-        if (pending) {
+        if (pending && !isExplicitCancellation) {
             // Case A: User explicitly confirms booking creation
             if (confirmationIntent === 'confirm') {
                 const createResult = await executeCreateBooking({}, user);
@@ -288,7 +295,7 @@ const chatWithAI = async (req, res) => {
                 }
             }
 
-            // Case B: User declines or cancels pending booking
+            // Case B: User declines or cancels pending booking proposal
             if (confirmationIntent === 'cancel') {
                 clearPendingBooking(user._id);
                 return res.status(200).json({
@@ -444,7 +451,10 @@ const chatWithAI = async (req, res) => {
                     return res.status(200).json({
                         success: true,
                         message: `${responseMessage}\n\n*(Note: You have a pending reservation for slot **${pending.slotNumber}** (${pending.vehicleType}) on ${pending.date} for ₹${pending.estimatedTotal}. Would you like me to confirm this booking?)*`,
-                        bookingIntent: { intent: 'faq' }
+                        bookingIntent: {
+                            intent: 'booking_pending_confirmation',
+                            details: pending
+                        }
                     });
                 }
             }
@@ -467,6 +477,9 @@ const chatWithAI = async (req, res) => {
                     }
                 });
             }
+        } else if (pending && isExplicitCancellation) {
+            // User has a pending proposal but explicitly requested cancellation of existing bookings
+            clearPendingBooking(user._id);
         }
 
         // 1C. User confirms when no pending booking exists (TEST 19 duplicate confirmation check)
@@ -482,11 +495,12 @@ const chatWithAI = async (req, res) => {
         // PRIORITY 2: Extract Intent and Fallback Entities
         // =========================================================================
         const rawExtracted = await extractIntentAndEntities(message, history);
-        const fallbackText = extractFromText(message);
 
         // Resolve active intent with priority
         let activeIntent = rawExtracted.intent || fallbackText.intent || 'general';
-        if (fallbackText.intent && ['booking_history', 'cancellation', 'booking'].includes(fallbackText.intent)) {
+        if (isExplicitCancellation) {
+            activeIntent = 'cancellation';
+        } else if (fallbackText.intent && ['booking_history', 'booking'].includes(fallbackText.intent)) {
             activeIntent = fallbackText.intent;
         }
 
@@ -645,7 +659,7 @@ const chatWithAI = async (req, res) => {
         // =========================================================================
         // PRIORITY 5: Active Booking Flow (Conversational multi-turn)
         // =========================================================================
-        const isBookingContextActive = bookingContext && (bookingContext.intent === 'booking' || bookingContext.awaitingField);
+        const isBookingContextActive = bookingContext && (bookingContext.intent === 'booking' || bookingContext.awaitingField || bookingContext.details?.vehicleType);
         if (activeIntent === 'booking' || isBookingContextActive) {
             // Require authentication for booking flow
             if (!user) {
@@ -659,6 +673,37 @@ const chatWithAI = async (req, res) => {
                 });
             }
 
+            // Case 1: User explicitly cancels/aborts the active booking draft
+            if (confirmationIntent === 'cancel' || /^(no|cancel|stop|abort|never mind|don't book|dont book)\b/i.test(message.trim())) {
+                return res.status(200).json({
+                    success: true,
+                    message: "No problem. I've cancelled this booking request. Let me know whenever you'd like to reserve a parking slot!",
+                    bookingIntent: { intent: 'booking_cancelled' }
+                });
+            }
+
+            // Case 2: User asks an FAQ in the middle of collecting booking details
+            const faqContext = retrieveRelevantFAQ(message, history);
+            const hasBookingEntity = fallbackText.vehicleNumber || fallbackText.date || fallbackText.duration || fallbackText.vehicleType || fallbackText.slotNumber;
+            if (faqContext && !message.toLowerCase().includes('book') && !hasBookingEntity) {
+                const faqResponse = await generateChatResponse(message, history, faqContext);
+                const nextFieldPrompt = bookingContext?.awaitingField === 'vehicleNumber'
+                    ? 'vehicle number'
+                    : bookingContext?.awaitingField === 'date'
+                    ? 'preferred date'
+                    : bookingContext?.awaitingField === 'duration'
+                    ? 'duration in days'
+                    : 'next booking detail';
+                return res.status(200).json({
+                    success: true,
+                    message: `${faqResponse}\n\n*(Whenever you're ready, please provide your ${nextFieldPrompt} to continue your ${bookingContext?.details?.vehicleType || 'parking'} reservation.)*`,
+                    bookingIntent: {
+                        ...(bookingContext || {}),
+                        intent: 'booking'
+                    }
+                });
+            }
+
             const validatedBooking = validateAndMergeBookingIntent(rawExtracted, bookingContext || {}, user, message);
 
             // Validation error (e.g. duration > 30 days, invalid plate, past date, unsupported vehicle)
@@ -667,7 +712,10 @@ const chatWithAI = async (req, res) => {
                 return res.status(200).json({
                     success: true,
                     message: replyText,
-                    bookingIntent: validatedBooking
+                    bookingIntent: {
+                        ...validatedBooking,
+                        intent: 'booking'
+                    }
                 });
             }
 
@@ -677,7 +725,10 @@ const chatWithAI = async (req, res) => {
                 return res.status(200).json({
                     success: true,
                     message: replyText,
-                    bookingIntent: validatedBooking
+                    bookingIntent: {
+                        ...validatedBooking,
+                        intent: 'booking'
+                    }
                 });
             }
 
@@ -702,6 +753,7 @@ const chatWithAI = async (req, res) => {
                         message: failReply,
                         bookingIntent: {
                             ...validatedBooking,
+                            intent: 'booking',
                             slotAvailability: checkRes
                         }
                     });
@@ -719,6 +771,7 @@ const chatWithAI = async (req, res) => {
                         message: `Sorry, no available ${reqType} parking slots were found for ${reqDate}. Would you like to check another date?`,
                         bookingIntent: {
                             ...validatedBooking,
+                            intent: 'booking',
                             slotAvailability: checkRes
                         }
                     });
@@ -732,7 +785,10 @@ const chatWithAI = async (req, res) => {
                 return res.status(200).json({
                     success: true,
                     message: `Slot ${targetSlot.slotNumber} could not be resolved. Please try another slot.`,
-                    bookingIntent: validatedBooking
+                    bookingIntent: {
+                        ...validatedBooking,
+                        intent: 'booking'
+                    }
                 });
             }
 
@@ -768,6 +824,7 @@ const chatWithAI = async (req, res) => {
                 message: summaryPrompt,
                 bookingIntent: {
                     ...validatedBooking,
+                    intent: 'booking_pending_confirmation',
                     pendingConfirmation: true,
                     details: {
                         ...validatedBooking.details,
