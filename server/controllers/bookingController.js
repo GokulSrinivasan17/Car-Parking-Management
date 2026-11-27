@@ -1,6 +1,8 @@
 const mongoose = require('mongoose');
 const Booking = require('../models/Booking');
 const ParkingSlot = require('../models/ParkingSlot');
+const { parsePagination, formatPaginatedResponse } = require('../utils/pagination');
+const logger = require('../utils/logger');
 
 // Pricing Constants
 const PRICING = {
@@ -198,60 +200,82 @@ const createBooking = async (req, res) => {
     }
 };
 
-// ─── @desc  Approve a booking request
+// ─── @desc  Approve a booking request (atomic booking + slot claim with rollback recovery)
 // ─── @route PUT /api/bookings/:id/approve
 // ─── @access Private/Admin
 const approveBooking = async (req, res) => {
     try {
         if (!validateBookingId(req.params.id, res)) return;
 
-        const booking = await Booking.findById(req.params.id).populate('slot');
-        if (!booking) {
-            return res.status(404).json({ message: 'Booking not found' });
+        const now = new Date();
+
+        // 1. Atomically claim the Pending booking so concurrent approve/cancel cannot both succeed
+        const claimedBooking = await Booking.findOneAndUpdate(
+            { _id: req.params.id, status: 'Pending' },
+            {
+                $set: {
+                    status: 'Active',
+                    startTime: now,
+                    approvedBy: req.user._id,
+                    approvalTime: now
+                }
+            },
+            { new: true }
+        );
+
+        if (!claimedBooking) {
+            const existing = await Booking.findById(req.params.id).lean();
+            if (!existing) {
+                return res.status(404).json({ message: 'Booking not found' });
+            }
+            return res.status(400).json({ message: `Cannot approve a booking with status: ${existing.status}` });
         }
 
-        if (booking.status !== 'Pending') {
-            return res.status(400).json({ message: `Cannot approve a booking with status: ${booking.status}` });
-        }
+        // 2. Atomically claim the Available slot
+        const slotId = claimedBooking.slot?._id || claimedBooking.slot;
+        const claimedSlot = await ParkingSlot.findOneAndUpdate(
+            { _id: slotId, status: 'Available' },
+            {
+                $set: {
+                    status: 'Occupied',
+                    reservedFor: claimedBooking._id,
+                    currentVehicle: {
+                        vehicleNumber: claimedBooking.vehicleNumber,
+                        vehicleType: claimedBooking.vehicleType,
+                        entryTime: now
+                    }
+                }
+            },
+            { new: true }
+        );
 
-        // Check if slot is still available
-        const slot = await ParkingSlot.findById(booking.slot._id);
-        if (!slot) {
-            return res.status(404).json({ message: 'Associated slot not found' });
-        }
-
-        if (slot.status !== 'Available') {
-            booking.status = 'Rejected';
-            booking.rejectionReason = 'Slot is no longer available';
-            await booking.save();
+        // 3. Recovery if slot could not be claimed (prevents inconsistent Active booking + Available/Occupied slot)
+        if (!claimedSlot) {
+            await Booking.findOneAndUpdate(
+                { _id: claimedBooking._id, status: 'Active' },
+                {
+                    $set: {
+                        status: 'Rejected',
+                        rejectionReason: 'Slot is no longer available'
+                    }
+                }
+            );
+            const slotExists = await ParkingSlot.findById(slotId).lean();
+            if (!slotExists) {
+                return res.status(404).json({ message: 'Associated slot not found' });
+            }
             return res.status(409).json({ message: 'Slot is no longer available; booking has been auto-rejected' });
         }
 
-        // Approve and activate
-        booking.status = 'Active';
-        booking.startTime = new Date();
-        booking.approvedBy = req.user._id;
-        booking.approvalTime = new Date();
-        await booking.save();
-
-        // Mark slot as Occupied
-        slot.status = 'Occupied';
-        slot.reservedFor = booking._id;
-        slot.currentVehicle = {
-            vehicleNumber: booking.vehicleNumber,
-            vehicleType: booking.vehicleType,
-            entryTime: new Date()
-        };
-        await slot.save();
-
-        const populatedBooking = await Booking.findById(booking._id)
+        const populatedBooking = await Booking.findById(claimedBooking._id)
             .populate('slot')
             .populate('user', 'name email phone')
-            .populate('approvedBy', 'name email');
+            .populate('approvedBy', 'name email')
+            .lean();
 
         return res.json(populatedBooking);
     } catch (error) {
-        console.error('approveBooking error:', error.message);
+        logger.error('approveBooking error', { error });
         return res.status(500).json({ message: 'Failed to approve booking' });
     }
 };
@@ -264,85 +288,122 @@ const rejectBooking = async (req, res) => {
         if (!validateBookingId(req.params.id, res)) return;
 
         const { reason } = req.body;
-        const booking = await Booking.findById(req.params.id);
+        const rejectedBooking = await Booking.findOneAndUpdate(
+            { _id: req.params.id, status: 'Pending' },
+            {
+                $set: {
+                    status: 'Rejected',
+                    rejectionReason: reason ? reason.trim() : 'No reason provided',
+                    approvedBy: req.user._id,
+                    approvalTime: new Date()
+                }
+            },
+            { new: true }
+        );
 
-        if (!booking) {
-            return res.status(404).json({ message: 'Booking not found' });
-        }
-
-        if (booking.status !== 'Pending') {
+        if (!rejectedBooking) {
+            const existing = await Booking.findById(req.params.id).lean();
+            if (!existing) {
+                return res.status(404).json({ message: 'Booking not found' });
+            }
             return res.status(400).json({ message: 'Can only reject pending bookings' });
         }
 
-        booking.status = 'Rejected';
-        booking.rejectionReason = reason ? reason.trim() : 'No reason provided';
-        booking.approvedBy = req.user._id;
-        booking.approvalTime = new Date();
-        await booking.save();
-
-        const populatedBooking = await Booking.findById(booking._id)
+        const populatedBooking = await Booking.findById(rejectedBooking._id)
             .populate('slot')
             .populate('user', 'name email phone')
-            .populate('approvedBy', 'name email');
+            .populate('approvedBy', 'name email')
+            .lean();
 
         return res.json(populatedBooking);
     } catch (error) {
-        console.error('rejectBooking error:', error.message);
+        logger.error('rejectBooking error', { error });
         return res.status(500).json({ message: 'Failed to reject booking' });
     }
 };
 
-// ─── @desc  Get logged in user bookings
+// ─── @desc  Get logged in user bookings (supports optional ?page=&limit=)
 // ─── @route GET /api/bookings/mybookings
 // ─── @access Private
 const getMyBookings = async (req, res) => {
     try {
-        const bookings = await Booking.find({ user: req.user._id })
+        const filter = { user: req.user._id };
+        const { isPaginated, page, limit, skip } = parsePagination(req.query);
+
+        if (isPaginated) {
+            const [bookings, total] = await Promise.all([
+                Booking.find(filter).populate('slot').sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+                Booking.countDocuments(filter),
+            ]);
+            return res.json(formatPaginatedResponse({ data: bookings, total, page, limit }));
+        }
+
+        const bookings = await Booking.find(filter)
             .populate('slot')
-            .sort({ createdAt: -1 });
+            .sort({ createdAt: -1 })
+            .lean();
         return res.json(bookings);
     } catch (error) {
-        console.error('getMyBookings error:', error.message);
+        logger.error('getMyBookings error', { error });
         return res.status(500).json({ message: 'Failed to retrieve bookings' });
     }
 };
 
-// ─── @desc  Get all bookings (Admin)
+// ─── @desc  Get all bookings (Admin, supports optional ?page=&limit=)
 // ─── @route GET /api/bookings
 // ─── @access Private/Admin
 const getAllBookings = async (req, res) => {
     try {
+        const { isPaginated, page, limit, skip } = parsePagination(req.query);
+
+        if (isPaginated) {
+            const [bookings, total] = await Promise.all([
+                Booking.find({})
+                    .populate('slot')
+                    .populate('user', 'name email phone')
+                    .populate('approvedBy', 'name email')
+                    .sort({ createdAt: -1 })
+                    .skip(skip)
+                    .limit(limit)
+                    .lean(),
+                Booking.countDocuments({}),
+            ]);
+            return res.json(formatPaginatedResponse({ data: bookings, total, page, limit }));
+        }
+
         const bookings = await Booking.find({})
             .populate('slot')
             .populate('user', 'name email phone')
             .populate('approvedBy', 'name email')
-            .sort({ createdAt: -1 });
+            .sort({ createdAt: -1 })
+            .lean();
         return res.json(bookings);
     } catch (error) {
-        console.error('getAllBookings error:', error.message);
+        logger.error('getAllBookings error', { error });
         return res.status(500).json({ message: 'Failed to retrieve all bookings' });
     }
 };
 
-// ─── @desc  End a booking (Exit) - Calculate final amount
+// ─── @desc  End a booking (Exit) - Atomic transition & final fare calculation
 // ─── @route PUT /api/bookings/:id/end
 // ─── @access Private
 const endBooking = async (req, res) => {
     try {
         if (!validateBookingId(req.params.id, res)) return;
 
-        const booking = await Booking.findById(req.params.id).populate('slot');
+        const booking = await Booking.findById(req.params.id).populate('slot').lean();
         if (!booking) {
             return res.status(404).json({ message: 'Booking not found' });
         }
 
-        if (booking.status !== 'Active') {
-            return res.status(400).json({ message: 'Only active bookings can be ended' });
+        // Verify user owns booking or is admin
+        const bookingUserId = booking.user?._id ? booking.user._id.toString() : booking.user.toString();
+        if (bookingUserId !== req.user._id.toString() && !req.user.isAdmin) {
+            return res.status(403).json({ message: 'Not authorized to end this booking' });
         }
 
-        // Verify user owns booking or is admin
-        if (booking.user.toString() !== req.user._id.toString() && !req.user.isAdmin) {
-            return res.status(403).json({ message: 'Not authorized to end this booking' });
+        if (booking.status !== 'Active') {
+            return res.status(400).json({ message: 'Only active bookings can be ended' });
         }
 
         const endTime = new Date();
@@ -362,135 +423,188 @@ const endBooking = async (req, res) => {
         // Check if exceeded requested duration
         const overtime = actualDurationDays > booking.requestedDuration;
 
-        booking.endTime = endTime;
-        booking.actualDuration = actualDurationDays;
-        booking.baseAmount = baseAmount;
-        booking.additionalAmount = additionalAmount;
-        booking.totalAmount = totalAmount;
-        booking.status = 'Completed';
-        await booking.save();
+        // Atomically transition Active -> Completed so concurrent endBooking requests cannot both succeed
+        const completedBooking = await Booking.findOneAndUpdate(
+            { _id: req.params.id, status: 'Active' },
+            {
+                $set: {
+                    endTime,
+                    actualDuration: actualDurationDays,
+                    baseAmount,
+                    additionalAmount,
+                    totalAmount,
+                    status: 'Completed'
+                }
+            },
+            { new: true }
+        );
 
-        // Free up the slot
-        const slot = await ParkingSlot.findById(booking.slot._id);
-        if (slot) {
-            slot.status = 'Available';
-            slot.reservedFor = null;
-            slot.currentVehicle = {};
-            await slot.save();
+        if (!completedBooking) {
+            return res.status(409).json({ message: 'Booking session has already been ended' });
         }
 
-        const populatedBooking = await Booking.findById(booking._id)
+        // Free up the slot atomically
+        const slotId = booking.slot?._id || booking.slot;
+        if (slotId) {
+            await ParkingSlot.findOneAndUpdate(
+                { _id: slotId, status: 'Occupied' },
+                {
+                    $set: {
+                        status: 'Available',
+                        reservedFor: null,
+                        currentVehicle: {}
+                    }
+                }
+            );
+        }
+
+        const populatedBooking = await Booking.findById(completedBooking._id)
             .populate('slot')
-            .populate('user', 'name email phone');
+            .populate('user', 'name email phone')
+            .lean();
 
         return res.json({
-            ...populatedBooking.toObject(),
+            ...populatedBooking,
             overtime,
             message: overtime
                 ? `Overtime charges applied! You parked for ${actualDurationDays} day(s) (requested ${booking.requestedDuration} day(s))`
                 : 'Thank you for using our parking service!'
         });
     } catch (error) {
-        console.error('endBooking error:', error.message);
+        logger.error('endBooking error', { error });
         return res.status(500).json({ message: 'Failed to end booking session' });
     }
 };
 
-// ─── @desc  Get pending bookings (Admin)
+// ─── @desc  Get pending bookings (Admin, supports optional ?page=&limit=)
 // ─── @route GET /api/bookings/pending
 // ─── @access Private/Admin
 const getPendingBookings = async (req, res) => {
     try {
-        const bookings = await Booking.find({ status: 'Pending' })
+        const filter = { status: 'Pending' };
+        const { isPaginated, page, limit, skip } = parsePagination(req.query);
+
+        if (isPaginated) {
+            const [bookings, total] = await Promise.all([
+                Booking.find(filter)
+                    .populate('slot')
+                    .populate('user', 'name email phone')
+                    .sort({ createdAt: -1 })
+                    .skip(skip)
+                    .limit(limit)
+                    .lean(),
+                Booking.countDocuments(filter),
+            ]);
+            return res.json(formatPaginatedResponse({ data: bookings, total, page, limit }));
+        }
+
+        const bookings = await Booking.find(filter)
             .populate('slot')
             .populate('user', 'name email phone')
-            .sort({ createdAt: -1 });
+            .sort({ createdAt: -1 })
+            .lean();
         return res.json(bookings);
     } catch (error) {
-        console.error('getPendingBookings error:', error.message);
+        logger.error('getPendingBookings error', { error });
         return res.status(500).json({ message: 'Failed to retrieve pending bookings' });
     }
 };
 
-// ─── @desc  Get active bookings (Currently parked vehicles)
+// ─── @desc  Get active bookings (Admin, supports optional ?page=&limit=)
 // ─── @route GET /api/bookings/active
-// ─── @access Private
+// ─── @access Private/Admin
 const getActiveBookings = async (req, res) => {
     try {
-        const bookings = await Booking.find({ status: 'Active' })
+        const filter = { status: 'Active' };
+        const { isPaginated, page, limit, skip } = parsePagination(req.query);
+
+        if (isPaginated) {
+            const [bookings, total] = await Promise.all([
+                Booking.find(filter)
+                    .populate('slot')
+                    .populate('user', 'name email phone')
+                    .sort({ startTime: -1 })
+                    .skip(skip)
+                    .limit(limit)
+                    .lean(),
+                Booking.countDocuments(filter),
+            ]);
+            return res.json(formatPaginatedResponse({ data: bookings, total, page, limit }));
+        }
+
+        const bookings = await Booking.find(filter)
             .populate('slot')
             .populate('user', 'name email phone')
-            .sort({ startTime: -1 });
+            .sort({ startTime: -1 })
+            .lean();
         return res.json(bookings);
     } catch (error) {
-        console.error('getActiveBookings error:', error.message);
+        logger.error('getActiveBookings error', { error });
         return res.status(500).json({ message: 'Failed to retrieve active bookings' });
     }
 };
 
-// ─── @desc  Get booking statistics (Admin)
+// ─── @desc  Get booking statistics (Admin) - Single $facet aggregation
 // ─── @route GET /api/bookings/stats
 // ─── @access Private/Admin
 const getBookingStats = async (req, res) => {
     try {
-        const [
-            totalBookings,
-            pendingBookings,
-            activeBookings,
-            completedBookings,
-            rejectedBookings,
-            totalRevenue,
-            todayRevenue
-        ] = await Promise.all([
-            Booking.countDocuments(),
-            Booking.countDocuments({ status: 'Pending' }),
-            Booking.countDocuments({ status: 'Active' }),
-            Booking.countDocuments({ status: 'Completed' }),
-            Booking.countDocuments({ status: 'Rejected' }),
-            Booking.aggregate([
-                { $match: { status: 'Completed' } },
-                { $group: { _id: null, total: { $sum: '$totalAmount' } } }
-            ]),
-            Booking.aggregate([
-                {
-                    $match: {
-                        status: 'Completed',
-                        endTime: { $gte: new Date(new Date().setHours(0, 0, 0, 0)) }
-                    }
+        const startOfToday = new Date();
+        startOfToday.setHours(0, 0, 0, 0);
+
+        const [facetResult] = await Booking.aggregate([
+            {
+                $facet: {
+                    totalBookings: [{ $count: 'count' }],
+                    pendingBookings: [{ $match: { status: 'Pending' } }, { $count: 'count' }],
+                    activeBookings: [{ $match: { status: 'Active' } }, { $count: 'count' }],
+                    completedBookings: [{ $match: { status: 'Completed' } }, { $count: 'count' }],
+                    rejectedBookings: [{ $match: { status: 'Rejected' } }, { $count: 'count' }],
+                    totalRevenue: [
+                        { $match: { status: 'Completed' } },
+                        { $group: { _id: null, total: { $sum: '$totalAmount' } } },
+                    ],
+                    todayRevenue: [
+                        { $match: { status: 'Completed', endTime: { $gte: startOfToday } } },
+                        { $group: { _id: null, total: { $sum: '$totalAmount' } } },
+                    ],
                 },
-                { $group: { _id: null, total: { $sum: '$totalAmount' } } }
-            ])
+            },
         ]);
 
+        const getCount = (arr) => arr?.[0]?.count || 0;
+        const getTotal = (arr) => arr?.[0]?.total || 0;
+
         return res.json({
-            totalBookings,
-            pendingBookings,
-            activeBookings,
-            completedBookings,
-            rejectedBookings,
-            totalRevenue: totalRevenue[0]?.total || 0,
-            todayRevenue: todayRevenue[0]?.total || 0
+            totalBookings: getCount(facetResult?.totalBookings),
+            pendingBookings: getCount(facetResult?.pendingBookings),
+            activeBookings: getCount(facetResult?.activeBookings),
+            completedBookings: getCount(facetResult?.completedBookings),
+            rejectedBookings: getCount(facetResult?.rejectedBookings),
+            totalRevenue: getTotal(facetResult?.totalRevenue),
+            todayRevenue: getTotal(facetResult?.todayRevenue),
         });
     } catch (error) {
-        console.error('getBookingStats error:', error.message);
+        logger.error('getBookingStats error', { error });
         return res.status(500).json({ message: 'Failed to retrieve booking statistics' });
     }
 };
 
-// ─── @desc  Cancel a pending booking request (User)
+// ─── @desc  Cancel a pending booking request (User) - Atomic transition
 // ─── @route PUT /api/bookings/:id/cancel
 // ─── @access Private
 const cancelBooking = async (req, res) => {
     try {
         if (!validateBookingId(req.params.id, res)) return;
 
-        const booking = await Booking.findById(req.params.id);
+        const booking = await Booking.findById(req.params.id).lean();
         if (!booking) {
             return res.status(404).json({ message: 'Booking not found' });
         }
 
         // Ensure the authenticated user owns the booking, or is an admin
-        if (booking.user.toString() !== req.user._id.toString() && !req.user.isAdmin) {
+        const bookingUserId = booking.user?._id ? booking.user._id.toString() : booking.user.toString();
+        if (bookingUserId !== req.user._id.toString() && !req.user.isAdmin) {
             return res.status(403).json({ message: 'Not authorized to cancel this booking' });
         }
 
@@ -498,35 +612,41 @@ const cancelBooking = async (req, res) => {
             return res.status(400).json({ message: `Cannot cancel a booking with status: ${booking.status}` });
         }
 
-        booking.status = 'Cancelled';
-        await booking.save();
+        // Atomically transition Pending -> Cancelled
+        const cancelledBooking = await Booking.findOneAndUpdate(
+            { _id: req.params.id, status: 'Pending' },
+            { $set: { status: 'Cancelled' } },
+            { new: true }
+        );
+
+        if (!cancelledBooking) {
+            return res.status(409).json({ message: 'Booking status changed concurrently and could not be cancelled' });
+        }
 
         // Ensure associated slot is marked Available only if no other active/pending booking depends on it
         if (booking.slot) {
             const slotId = booking.slot._id || booking.slot;
             const otherConflict = await Booking.findOne({
-                _id: { $ne: booking._id },
+                _id: { $ne: cancelledBooking._id },
                 slot: slotId,
                 status: { $in: ['Pending', 'Active'] }
-            });
+            }).lean();
             if (!otherConflict) {
-                const slot = await ParkingSlot.findById(slotId);
-                if (slot && slot.status !== 'Available') {
-                    slot.status = 'Available';
-                    slot.reservedFor = null;
-                    slot.currentVehicle = {};
-                    await slot.save();
-                }
+                await ParkingSlot.findOneAndUpdate(
+                    { _id: slotId, status: { $ne: 'Available' } },
+                    { $set: { status: 'Available', reservedFor: null, currentVehicle: {} } }
+                );
             }
         }
 
-        const populatedBooking = await Booking.findById(booking._id)
+        const populatedBooking = await Booking.findById(cancelledBooking._id)
             .populate('slot')
-            .populate('user', 'name email phone');
+            .populate('user', 'name email phone')
+            .lean();
 
         return res.json(populatedBooking);
     } catch (error) {
-        console.error('cancelBooking error:', error.message);
+        logger.error('cancelBooking error', { error });
         return res.status(500).json({ message: 'Failed to cancel booking' });
     }
 };

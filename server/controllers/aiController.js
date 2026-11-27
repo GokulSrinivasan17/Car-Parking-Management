@@ -49,7 +49,7 @@ const validateChatInput = (body) => {
         return 'Message must be a text string.';
     }
 
-    const trimmedMessage = message.trim();
+    const trimmedMessage = message.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
     if (!trimmedMessage) {
         return 'Message cannot be empty.';
     }

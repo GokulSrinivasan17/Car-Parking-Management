@@ -1,8 +1,11 @@
 import React from 'react';
 
+const MAX_MESSAGE_LENGTH = 1000;
+
 /**
  * AIInput Component
- * Text input area with send button, Enter to send, Shift+Enter for new line.
+ * Text input area with send button, Enter to send, Shift+Enter for new line,
+ * and character limit matching backend validation.
  */
 const AIInput = ({ value, onChange, onSubmit, inputRef, isLoading = false }) => {
   const handleKeyDown = (e) => {
@@ -14,6 +17,7 @@ const AIInput = ({ value, onChange, onSubmit, inputRef, isLoading = false }) => 
     }
   };
 
+  const charCount = value ? value.length : 0;
   const isSubmitDisabled = isLoading || !value || !value.trim();
 
   return (
@@ -22,18 +26,22 @@ const AIInput = ({ value, onChange, onSubmit, inputRef, isLoading = false }) => 
         className="parksmart-ai-input-form"
         onSubmit={(e) => {
           e.preventDefault();
-          onSubmit();
+          if (!isSubmitDisabled) {
+            onSubmit();
+          }
         }}
       >
         <textarea
           ref={inputRef}
           rows={1}
+          maxLength={MAX_MESSAGE_LENGTH}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Ask ParkSmart AI..."
+          placeholder="Ask about slots, rates, or bookings..."
           className="parksmart-ai-input"
           aria-label="Ask ParkSmart AI"
+          disabled={isLoading}
         />
         <button
           type="submit"
@@ -58,6 +66,11 @@ const AIInput = ({ value, onChange, onSubmit, inputRef, isLoading = false }) => 
           </svg>
         </button>
       </form>
+      {charCount > 800 && (
+        <div className="parksmart-ai-char-count" aria-live="polite">
+          {charCount}/{MAX_MESSAGE_LENGTH}
+        </div>
+      )}
     </footer>
   );
 };

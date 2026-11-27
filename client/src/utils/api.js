@@ -34,11 +34,12 @@ api.interceptors.response.use(
     (response) => response,
     (error) => {
         if (error.response?.status === 401) {
+            const hadSession = Boolean(localStorage.getItem('userInfo'));
             // Token expired or invalid — clear stale session
             localStorage.removeItem('userInfo');
-            // Redirect to login only if not already on the login page
-            if (window.location.pathname !== '/login') {
-                window.location.href = '/login';
+            // Notify AuthContext so SessionExpiredModal can guide the user back to /login
+            if (hadSession && window.location.pathname !== '/login' && window.location.pathname !== '/register') {
+                window.dispatchEvent(new CustomEvent('parksmart:session-expired'));
             }
         }
         return Promise.reject(error);

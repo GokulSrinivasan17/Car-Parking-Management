@@ -3,13 +3,49 @@
 @tailwind utilities;
 
 @layer base {
-  * {
-    @apply border-slate-200;
+  :root {
+    --bg-canvas: #f8fafc;
+    --bg-surface: #ffffff;
+    --bg-surface-elevated: #ffffff;
+    --bg-subtle: #f1f5f9;
+    --text-primary: #0f172a;
+    --text-secondary: #475569;
+    --text-muted: #64748b;
+    --border-default: #e2e8f0;
+    --border-strong: #cbd5e1;
+    --accent-primary: #4f46e5;
+    --accent-hover: #4338ca;
   }
-  
+
+  .dark {
+    --bg-canvas: #090d16;
+    --bg-surface: #111827;
+    --bg-surface-elevated: #1e293b;
+    --bg-subtle: #151e2e;
+    --text-primary: #f8fafc;
+    --text-secondary: #cbd5e1;
+    --text-muted: #94a3b8;
+    --border-default: #1e293b;
+    --border-strong: #334155;
+    --accent-primary: #6366f1;
+    --accent-hover: #818cf8;
+  }
+
+  * {
+    border-color: var(--border-default);
+  }
+
   body {
-    @apply bg-slate-50 text-slate-900 font-sans;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    @apply font-sans antialiased;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  /* Accessible keyboard focus indicator */
+  :focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
   }
 
   /* Custom Clean Scrollbar */
@@ -19,7 +55,7 @@
   }
 
   ::-webkit-scrollbar-track {
-    background: #f1f5f9;
+    background: var(--bg-subtle);
   }
 
   ::-webkit-scrollbar-thumb {
@@ -27,44 +63,54 @@
     border-radius: 9999px;
   }
 
+  .dark ::-webkit-scrollbar-thumb {
+    background: #334155;
+  }
+
   ::-webkit-scrollbar-thumb:hover {
     background: #94a3b8;
+  }
+
+  .dark ::-webkit-scrollbar-thumb:hover {
+    background: #475569;
   }
 }
 
 @layer utilities {
+  .surface-card {
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-default);
+  }
+
   .glass-card {
-    background: rgba(255, 255, 255, 0.85);
+    background-color: rgba(255, 255, 255, 0.92);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
-    border: 1px solid rgba(226, 232, 240, 0.8);
+    border: 1px solid var(--border-default);
+  }
+
+  .dark .glass-card {
+    background-color: rgba(17, 24, 39, 0.88);
+    border-color: var(--border-default);
   }
 
   .glass-dark {
-    background: rgba(15, 23, 42, 0.85);
+    background: rgba(15, 23, 42, 0.94);
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
     border: 1px solid rgba(255, 255, 255, 0.1);
   }
 
   .gradient-brand {
-    background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 50%, #2563eb 100%);
+    background: linear-gradient(135deg, #4f46e5 0%, #4338ca 100%);
   }
 
   .gradient-dark {
     background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
   }
 
-  .gradient-emerald {
-    background: linear-gradient(135deg, #059669 0%, #10b981 100%);
-  }
-
-  .gradient-amber {
-    background: linear-gradient(135deg, #d97706 0%, #f59e0b 100%);
-  }
-
-  .gradient-rose {
-    background: linear-gradient(135deg, #e11d48 0%, #f43f5e 100%);
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
   }
 }
 
@@ -77,4 +123,13 @@
 
 .pulse-ring {
   animation: pulse-ring 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

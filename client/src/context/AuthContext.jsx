@@ -6,6 +6,7 @@ const AuthContext = createContext();
 export const AuthProvider = ({ children }) => {
     const [user, setUser] = useState(null);
     const [loading, setLoading] = useState(true);
+    const [sessionExpired, setSessionExpired] = useState(false);
 
     // Restore session from localStorage on mount
     useEffect(() => {
@@ -26,6 +27,16 @@ export const AuthProvider = ({ children }) => {
         } finally {
             setLoading(false);
         }
+    }, []);
+
+    // Listen for global 401 session-expired events
+    useEffect(() => {
+        const handleSessionExpired = () => {
+            setUser(null);
+            setSessionExpired(true);
+        };
+        window.addEventListener('parksmart:session-expired', handleSessionExpired);
+        return () => window.removeEventListener('parksmart:session-expired', handleSessionExpired);
     }, []);
 
     const login = async (email, password) => {
@@ -59,10 +70,15 @@ export const AuthProvider = ({ children }) => {
     const logout = () => {
         localStorage.removeItem('userInfo');
         setUser(null);
+        setSessionExpired(false);
+    };
+
+    const clearSessionExpired = () => {
+        setSessionExpired(false);
     };
 
     return (
-        <AuthContext.Provider value={{ user, login, register, logout, loading }}>
+        <AuthContext.Provider value={{ user, login, register, logout, loading, sessionExpired, clearSessionExpired }}>
             {children}
         </AuthContext.Provider>
     );

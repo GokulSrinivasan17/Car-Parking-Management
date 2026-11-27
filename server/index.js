@@ -6,6 +6,7 @@ if (dns.setDefaultResultOrder) {
 
 const express = require('express');
 const cors = require('cors');
+const helmet = require('helmet');
 const dotenv = require('dotenv');
 const mongoose = require('mongoose');
 
@@ -22,15 +23,20 @@ if (!process.env.JWT_SECRET) {
 }
 
 const connectDB = require('./config/db');
+const logger = require('./utils/logger');
+const requestLogger = require('./middleware/requestLogger');
 const authRoutes = require('./routes/authRoutes');
 const slotRoutes = require('./routes/slotRoutes');
 const bookingRoutes = require('./routes/bookingRoutes');
 const aiRoutes = require('./routes/aiRoutes');
 
 // ─── Connect to database ──────────────────────────────────────────────────────
-connectDB();
+if (process.env.NODE_ENV !== 'test') {
+    connectDB();
+}
 
 const app = express();
+app.set('trust proxy', 1);
 
 // ─── CORS ─────────────────────────────────────────────────────────────────────
 const allowedOrigins = [
@@ -64,21 +70,20 @@ const corsOptions = {
 
 app.use(cors(corsOptions));
 
-// ─── Security Headers Middleware ──────────────────────────────────────────────
-app.use((req, res, next) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Frame-Options', 'DENY');
-    res.setHeader('X-XSS-Protection', '1; mode=block');
-    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    if (process.env.NODE_ENV === 'production') {
-        res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
-    }
-    next();
-});
+// ─── Security Headers Middleware (Helmet) ─────────────────────────────────────
+app.use(helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+    frameguard: { action: 'deny' },
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+    hsts: process.env.NODE_ENV === 'production'
+        ? { maxAge: 31536000, includeSubDomains: true }
+        : false,
+}));
 
 // ─── Core Middleware ──────────────────────────────────────────────────────────
 app.use(express.json({ limit: '10kb' }));
 app.use(express.urlencoded({ extended: false }));
+app.use(requestLogger);
 
 // ─── Health Check ─────────────────────────────────────────────────────────────
 app.get('/api/health', (req, res) => {
@@ -117,8 +122,8 @@ app.use((err, req, res, next) => {
         return res.status(400).json({ message: 'Malformed JSON payload in request body' });
     }
 
-    // Log the full error server-side safely
-    console.error('[ERROR]', err.message || err);
+    // Log the full error server-side safely with redaction
+    logger.error('Unhandled request error', { error: err });
 
     const status = err.statusCode || err.status || 500;
     // Mask internal server errors in both dev and prod to prevent sensitive schema/stack leakage
@@ -130,6 +135,10 @@ app.use((err, req, res, next) => {
 // ─── Start server ─────────────────────────────────────────────────────────────
 const PORT = process.env.PORT || 5000;
 
-app.listen(PORT, () => {
-    console.log(`Server running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`);
-});
+if (require.main === module) {
+    app.listen(PORT, () => {
+        logger.info(`Server running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`);
+    });
+}
+
+module.exports = app;

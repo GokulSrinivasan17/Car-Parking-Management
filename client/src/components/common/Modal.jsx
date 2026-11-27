@@ -36,26 +36,31 @@ const Modal = ({ isOpen, onClose, title, children, maxWidth = 'max-w-lg', showCl
 
           {/* Modal Container */}
           <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: 15 }}
+            role="dialog"
+            aria-modal="true"
+            aria-label={title || 'Dialog'}
+            initial={{ opacity: 0, scale: 0.96, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 15 }}
-            transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-            className={`relative w-full ${maxWidth} bg-white rounded-2xl shadow-2xl border border-slate-100 overflow-hidden z-10 my-8`}
+            exit={{ opacity: 0, scale: 0.96, y: 12 }}
+            transition={{ type: 'spring', damping: 28, stiffness: 320 }}
+            className={`relative w-full ${maxWidth} bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden z-10 my-8`}
           >
             {title && (
-              <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/50">
-                <h3 className="text-lg font-bold text-slate-800">{title}</h3>
+              <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900">
+                <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-50">{title}</h3>
                 {showCloseButton && (
                   <button
+                    type="button"
                     onClick={onClose}
-                    className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
+                    aria-label="Close modal"
+                    className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors"
                   >
                     <X size={18} />
                   </button>
                 )}
               </div>
             )}
-            <div className="p-6">{children}</div>
+            <div className="p-6 text-slate-900 dark:text-slate-100">{children}</div>
           </motion.div>
         </div>
       )}

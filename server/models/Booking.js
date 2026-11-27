@@ -89,5 +89,24 @@ const bookingSchema = mongoose.Schema({
     timestamps: true
 });
 
+// ─── Indexes for query performance ────────────────────────────────────────────
+// Compound index: user's bookings by status (used by getMyBookings, duplicate check)
+bookingSchema.index({ user: 1, status: 1 });
+
+// Compound index: slot's bookings by status (used by concurrency/conflict checks)
+bookingSchema.index({ slot: 1, status: 1 });
+
+// Status-only index: used by getPendingBookings, getActiveBookings, getBookingStats
+bookingSchema.index({ status: 1 });
+
+// Status + createdAt: used by sorted listing queries
+bookingSchema.index({ status: 1, createdAt: -1 });
+
+// User + createdAt: used by getMyBookings sorted history
+bookingSchema.index({ user: 1, createdAt: -1 });
+
+// Status + endTime: used by getBookingStats todayRevenue aggregation
+bookingSchema.index({ status: 1, endTime: 1 });
+
 const Booking = mongoose.model('Booking', bookingSchema);
 module.exports = Booking;

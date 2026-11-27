@@ -1,3 +1,5 @@
+const rateLimit = require('express-rate-limit');
+
 /**
  * In-memory sliding-window rate limiter for ParkSmart AI endpoints.
  * Protects against spam, automated denial of service, and Gemini API abuse.
@@ -62,8 +64,24 @@ const resetRateLimiter = () => {
     ipRequestMap.clear();
 };
 
+/**
+ * Rate limiter for authentication endpoints (/api/auth/login, /api/auth/register).
+ * Allows 20 requests per 15-minute window per IP so legitimate users are not
+ * blocked by occasional typos while mitigating brute-force attacks.
+ */
+const authRateLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+        message: 'Too many authentication attempts from this IP. Please try again after 15 minutes.'
+    }
+});
+
 module.exports = {
     aiRateLimiter,
+    authRateLimiter,
     resetRateLimiter,
     RATE_LIMIT_CONFIG: {
         windowMs: WINDOW_MS,

@@ -52,5 +52,9 @@ const parkingSlotSchema = mongoose.Schema({
     timestamps: true
 });
 
+// ─── Indexes for query performance ────────────────────────────────────────────
+// Compound index: slot availability filtered by vehicle type
+parkingSlotSchema.index({ status: 1, type: 1 });
+
 const ParkingSlot = mongoose.model('ParkingSlot', parkingSlotSchema);
 module.exports = ParkingSlot;

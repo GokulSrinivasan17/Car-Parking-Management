@@ -140,50 +140,50 @@ const ReceiptModal = ({ isOpen, onClose, booking }) => {
         )}
 
         {/* Details List */}
-        <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 space-y-3 text-xs">
-          <div className="flex justify-between items-center py-1 border-b border-slate-200/60">
-            <span className="text-slate-500 flex items-center gap-1.5 font-medium">
+        <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700 space-y-3 text-xs">
+          <div className="flex justify-between items-center py-1 border-b border-slate-200/60 dark:border-slate-700">
+            <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1.5 font-medium">
               <Car size={14} className="text-slate-400" /> Vehicle Number
             </span>
-            <span className="font-mono font-bold text-slate-900 text-sm">
+            <span className="font-mono font-bold text-slate-900 dark:text-slate-50 text-sm">
               {booking.vehicleNumber}
             </span>
           </div>
 
-          <div className="flex justify-between items-center py-1 border-b border-slate-200/60">
-            <span className="text-slate-500 flex items-center gap-1.5 font-medium">
+          <div className="flex justify-between items-center py-1 border-b border-slate-200/60 dark:border-slate-700">
+            <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1.5 font-medium">
               <MapPin size={14} className="text-slate-400" /> Slot & Zone
             </span>
-            <span className="font-bold text-slate-800">
+            <span className="font-bold text-slate-800 dark:text-slate-100">
               Slot {booking.slot?.slotNumber || '-'} (Floor {booking.slot?.floor || '-'}, Zone {booking.slot?.zone || '-'})
             </span>
           </div>
 
-          <div className="flex justify-between items-center py-1 border-b border-slate-200/60">
-            <span className="text-slate-500 flex items-center gap-1.5 font-medium">
+          <div className="flex justify-between items-center py-1 border-b border-slate-200/60 dark:border-slate-700">
+            <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1.5 font-medium">
               <Clock size={14} className="text-slate-400" /> Request / Entry Time
             </span>
-            <span className="font-semibold text-slate-800">
+            <span className="font-semibold text-slate-800 dark:text-slate-200">
               {booking.startTime ? formatDateTime(booking.startTime) : formatDateTime(booking.requestTime)}
             </span>
           </div>
 
           {booking.endTime && (
-            <div className="flex justify-between items-center py-1 border-b border-slate-200/60">
-              <span className="text-slate-500 flex items-center gap-1.5 font-medium">
+            <div className="flex justify-between items-center py-1 border-b border-slate-200/60 dark:border-slate-700">
+              <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1.5 font-medium">
                 <Clock size={14} className="text-slate-400" /> Exit Time
               </span>
-              <span className="font-semibold text-slate-800">
+              <span className="font-semibold text-slate-800 dark:text-slate-200">
                 {formatDateTime(booking.endTime)}
               </span>
             </div>
           )}
 
-          <div className="flex justify-between items-center py-1 border-b border-slate-200/60">
-            <span className="text-slate-500 flex items-center gap-1.5 font-medium">
+          <div className="flex justify-between items-center py-1 border-b border-slate-200/60 dark:border-slate-700">
+            <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1.5 font-medium">
               <Calendar size={14} className="text-slate-400" /> Total Duration
             </span>
-            <span className="font-bold text-slate-900">
+            <span className="font-bold text-slate-900 dark:text-slate-50">
               {booking.actualDuration
                 ? `${booking.actualDuration} Day${booking.actualDuration > 1 ? 's' : ''}`
                 : `${booking.requestedDuration} Day${booking.requestedDuration > 1 ? 's' : ''} (Est.)`}
@@ -191,7 +191,7 @@ const ReceiptModal = ({ isOpen, onClose, booking }) => {
           </div>
 
           {/* Pricing Breakdown */}
-          <div className="pt-2 space-y-1.5 text-xs text-slate-600">
+          <div className="pt-2 space-y-1.5 text-xs text-slate-600 dark:text-slate-300 tabular-nums">
             <div className="flex justify-between">
               <span>Base Fare (First Day)</span>
               <span>{formatCurrency(booking.baseAmount || (booking.vehicleType === 'Car' ? 50 : 20))}</span>
@@ -200,12 +200,12 @@ const ReceiptModal = ({ isOpen, onClose, booking }) => {
               <span>Additional Time Fare</span>
               <span>{formatCurrency(booking.additionalAmount || 0)}</span>
             </div>
-            <div className="pt-2 border-t border-slate-300 flex justify-between items-center text-sm font-extrabold text-slate-900">
+            <div className="pt-2 border-t border-slate-300 dark:border-slate-700 flex justify-between items-center text-sm font-extrabold text-slate-900 dark:text-slate-50">
               <span>{amountLabel}</span>
-              <span className="text-indigo-600 text-base">{formatCurrency(booking.totalAmount)}</span>
+              <span className="text-indigo-600 dark:text-indigo-400 text-base">{formatCurrency(booking.totalAmount)}</span>
             </div>
-            <div className="flex justify-between items-center text-xs font-semibold pt-1 border-t border-slate-200">
-              <span className="text-slate-500">Payment Status</span>
+            <div className="flex justify-between items-center text-xs font-semibold pt-1 border-t border-slate-200 dark:border-slate-700">
+              <span className="text-slate-500 dark:text-slate-400">Payment Status</span>
               <span className={`font-bold ${paymentStatusColor}`}>{paymentStatusLabel}</span>
             </div>
           </div>
@@ -214,15 +214,17 @@ const ReceiptModal = ({ isOpen, onClose, booking }) => {
         {/* Print / Actions Button */}
         <div className="flex items-center gap-3 pt-2 print:hidden">
           <button
+            type="button"
             onClick={handlePrint}
-            className="flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-700 font-bold text-sm hover:bg-slate-100 transition-colors flex items-center justify-center gap-2"
+            className="flex-1 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold text-sm hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-center gap-2"
           >
             <Printer size={16} />
             Print Record
           </button>
           <button
+            type="button"
             onClick={onClose}
-            className="px-6 py-2.5 rounded-xl bg-slate-900 text-white font-bold text-sm hover:bg-slate-800 transition-colors"
+            className="px-6 py-2.5 rounded-xl bg-slate-900 dark:bg-indigo-600 text-white font-bold text-sm hover:bg-slate-800 dark:hover:bg-indigo-700 transition-colors"
           >
             Done
           </button>

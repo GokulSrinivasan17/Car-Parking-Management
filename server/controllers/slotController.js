@@ -1,15 +1,27 @@
 const mongoose = require('mongoose');
 const ParkingSlot = require('../models/ParkingSlot');
+const { parsePagination, formatPaginatedResponse } = require('../utils/pagination');
+const logger = require('../utils/logger');
 
-// ─── @desc  Get all parking slots
+// ─── @desc  Get all parking slots (supports optional ?page=&limit=)
 // ─── @route GET /api/slots
 // ─── @access Public
 const getSlots = async (req, res) => {
     try {
-        const slots = await ParkingSlot.find({});
+        const { isPaginated, page, limit, skip } = parsePagination(req.query);
+
+        if (isPaginated) {
+            const [slots, total] = await Promise.all([
+                ParkingSlot.find({}).sort({ floor: 1, slotNumber: 1 }).skip(skip).limit(limit).lean(),
+                ParkingSlot.countDocuments({}),
+            ]);
+            return res.json(formatPaginatedResponse({ data: slots, total, page, limit }));
+        }
+
+        const slots = await ParkingSlot.find({}).sort({ floor: 1, slotNumber: 1 }).lean();
         return res.json(slots);
     } catch (error) {
-        console.error('getSlots error:', error.message);
+        logger.error('getSlots error', { error });
         return res.status(500).json({ message: 'Failed to retrieve parking slots' });
     }
 };
@@ -62,30 +74,34 @@ const updateSlot = async (req, res) => {
             return res.status(400).json({ message: 'Invalid slot ID' });
         }
 
-        const slot = await ParkingSlot.findById(req.params.id);
-        if (!slot) {
-            return res.status(404).json({ message: 'Slot not found' });
-        }
-
-        // Only allow safe fields to be updated by admin
+        const updates = {};
         if (req.body.status !== undefined) {
             if (!['Available', 'Occupied', 'Maintenance'].includes(req.body.status)) {
                 return res.status(400).json({ message: 'status must be "Available", "Occupied", or "Maintenance"' });
             }
-            slot.status = req.body.status;
+            updates.status = req.body.status;
         }
 
         if (req.body.type !== undefined) {
             if (!['Car', 'Bike'].includes(req.body.type)) {
                 return res.status(400).json({ message: 'type must be "Car" or "Bike"' });
             }
-            slot.type = req.body.type;
+            updates.type = req.body.type;
         }
 
-        const updatedSlot = await slot.save();
+        const updatedSlot = await ParkingSlot.findOneAndUpdate(
+            { _id: req.params.id },
+            { $set: updates },
+            { new: true, runValidators: true }
+        );
+
+        if (!updatedSlot) {
+            return res.status(404).json({ message: 'Slot not found' });
+        }
+
         return res.json(updatedSlot);
     } catch (error) {
-        console.error('updateSlot error:', error.message);
+        logger.error('updateSlot error', { error });
         return res.status(500).json({ message: 'Failed to update slot' });
     }
 };
@@ -99,20 +115,23 @@ const deleteSlot = async (req, res) => {
             return res.status(400).json({ message: 'Invalid slot ID' });
         }
 
-        const slot = await ParkingSlot.findById(req.params.id);
-        if (!slot) {
-            return res.status(404).json({ message: 'Slot not found' });
-        }
+        // Atomic conditional delete: only delete if not Occupied
+        const deleted = await ParkingSlot.findOneAndDelete({
+            _id: req.params.id,
+            status: { $ne: 'Occupied' },
+        });
 
-        // Prevent deletion of an occupied slot
-        if (slot.status === 'Occupied') {
+        if (!deleted) {
+            const existing = await ParkingSlot.findById(req.params.id).lean();
+            if (!existing) {
+                return res.status(404).json({ message: 'Slot not found' });
+            }
             return res.status(409).json({ message: 'Cannot delete a slot that is currently occupied' });
         }
 
-        await slot.deleteOne();
         return res.json({ message: 'Slot removed successfully' });
     } catch (error) {
-        console.error('deleteSlot error:', error.message);
+        logger.error('deleteSlot error', { error });
         return res.status(500).json({ message: 'Failed to delete slot' });
     }
 };

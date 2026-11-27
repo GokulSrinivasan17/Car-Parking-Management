@@ -25,8 +25,13 @@ import {
 import { formatCurrency, formatDateTime, getStatusBadgeConfig } from '../utils/helpers';
 import StatCard from '../components/common/StatCard';
 import Modal from '../components/common/Modal';
+import ConfirmModal from '../components/common/ConfirmModal';
 import LiveParkingPass from '../components/parking/LiveParkingPass';
 import ReceiptModal from '../components/parking/ReceiptModal';
+import { AdminDashboardSkeleton } from '../components/feedback/Skeleton';
+import ErrorState from '../components/feedback/ErrorState';
+import Button from '../components/ui/Button';
+import useVisibilityPolling from '../hooks/useVisibilityPolling';
 
 const AdminDashboard = () => {
   const { user } = useContext(AuthContext);
@@ -40,13 +45,20 @@ const AdminDashboard = () => {
   const [slots, setSlots] = useState([]);
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState(false);
+  const [retrying, setRetrying] = useState(false);
 
   // Rejection modal
   const [rejectingBooking, setRejectingBooking] = useState(null);
   const [rejectionReason, setRejectionReason] = useState('');
+  const [rejectLoading, setRejectLoading] = useState(false);
 
   // Receipt modal for ending bookings
   const [completedReceipt, setCompletedReceipt] = useState(null);
+
+  // Confirmation modal for ending bookings or deleting slots
+  const [confirmAction, setConfirmAction] = useState(null); // { type: 'end' | 'deleteSlot', id, label }
+  const [confirmLoading, setConfirmLoading] = useState(false);
 
   // Add Slot Form State
   const [newSlot, setNewSlot] = useState({
@@ -71,12 +83,13 @@ const AdminDashboard = () => {
       return;
     }
     fetchAllData();
-    const interval = setInterval(fetchAllData, 15000); // 15s refresh
-    return () => clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, navigate]);
 
-  const fetchAllData = async () => {
+  useVisibilityPolling(() => fetchAllData(false), 15000, Boolean(user?.isAdmin));
+
+  const fetchAllData = async (isManualRetry = false) => {
+    if (isManualRetry) setRetrying(true);
     try {
       const [pendingRes, activeRes, statsRes, slotsRes, allRes] = await Promise.all([
         api.get('/bookings/pending'),
@@ -91,10 +104,15 @@ const AdminDashboard = () => {
       setStats(statsRes.data);
       setSlots(slotsRes.data);
       setAllBookings(allRes.data);
+      setFetchError(false);
     } catch (error) {
       console.error('Error fetching admin data:', error);
+      if (!stats && slots.length === 0) {
+        setFetchError(true);
+      }
     } finally {
       setLoading(false);
+      setRetrying(false);
     }
   };
 
@@ -110,7 +128,8 @@ const AdminDashboard = () => {
   };
 
   const handleConfirmReject = async () => {
-    if (!rejectingBooking) return;
+    if (!rejectingBooking || rejectLoading) return;
+    setRejectLoading(true);
     try {
       await api.put(`/bookings/${rejectingBooking._id}/reject`, {
         reason: rejectionReason || 'Request declined by facility manager'
@@ -122,20 +141,13 @@ const AdminDashboard = () => {
     } catch (error) {
       console.error('Reject error:', error);
       showError('Failed to reject booking request');
+    } finally {
+      setRejectLoading(false);
     }
   };
 
-  const handleEndBooking = async (bookingId) => {
-    if (!window.confirm('End this vehicle parking session and generate final invoice?')) return;
-    try {
-      const { data } = await api.put(`/bookings/${bookingId}/end`);
-      showSuccess(`Parking ended! Invoice generated for ${data.vehicleNumber}. Total: ${formatCurrency(data.totalAmount)}`);
-      setCompletedReceipt(data);
-      fetchAllData();
-    } catch (error) {
-      console.error('End session error:', error);
-      showError(error.response?.data?.message || 'Failed to end booking');
-    }
+  const handleEndBooking = (bookingId) => {
+    setConfirmAction({ type: 'end', id: bookingId });
   };
 
   const handleCreateSlot = async (e) => {
@@ -175,22 +187,50 @@ const AdminDashboard = () => {
     }
   };
 
-  const handleDeleteSlot = async (slotId, slotNumber) => {
-    if (!window.confirm(`Are you sure you want to permanently delete Slot ${slotNumber}?`)) return;
+  const handleDeleteSlot = (slotId, slotNumber) => {
+    setConfirmAction({ type: 'deleteSlot', id: slotId, label: slotNumber });
+  };
+
+  const handleConfirmAction = async () => {
+    if (!confirmAction) return;
+    setConfirmLoading(true);
     try {
-      await api.delete(`/slots/${slotId}`);
-      showSuccess(`Slot ${slotNumber} removed.`);
-      fetchAllData();
+      if (confirmAction.type === 'end') {
+        const { data } = await api.put(`/bookings/${confirmAction.id}/end`);
+        showSuccess(`Parking ended! Invoice generated for ${data.vehicleNumber}. Total: ${formatCurrency(data.totalAmount)}`);
+        setCompletedReceipt(data);
+        fetchAllData();
+      } else if (confirmAction.type === 'deleteSlot') {
+        await api.delete(`/slots/${confirmAction.id}`);
+        showSuccess(`Slot ${confirmAction.label} removed.`);
+        fetchAllData();
+      }
+      setConfirmAction(null);
     } catch (error) {
-      showError('Failed to delete slot');
+      console.error(`Admin confirm action (${confirmAction.type}) error:`, error);
+      showError(
+        error.response?.data?.message ||
+          (confirmAction.type === 'end' ? 'Failed to end booking' : 'Failed to delete slot')
+      );
+    } finally {
+      setConfirmLoading(false);
     }
   };
 
   if (loading) {
+    return <AdminDashboardSkeleton />;
+  }
+
+  if (fetchError) {
     return (
-      <div className="min-h-[75vh] flex flex-col items-center justify-center space-y-3">
-        <div className="w-12 h-12 rounded-full border-4 border-indigo-200 border-t-indigo-600 animate-spin" />
-        <p className="text-sm font-semibold text-slate-500">Loading Facility Manager Console...</p>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+        <ErrorState
+          title="Unable to load Admin Console"
+          message="Could not retrieve facility telemetry and booking queues. Please check your connection and try again."
+          onRetry={() => fetchAllData(true)}
+          retrying={retrying}
+          showHomeLink
+        />
       </div>
     );
   }
@@ -211,6 +251,10 @@ const AdminDashboard = () => {
       b.slot?.slotNumber?.toLowerCase().includes(historySearch.toLowerCase())
     );
   });
+
+  const availableFloors = Array.from(
+    new Set([1, 2, ...slots.map((s) => Number(s.floor)).filter((f) => Number.isFinite(f) && f > 0)])
+  ).sort((a, b) => a - b);
 
   const availableSlotCount = slots.filter((s) => s.status === 'Available').length;
   const occupancyPercentage = slots.length > 0 ? Math.round(((slots.length - availableSlotCount) / slots.length) * 100) : 0;
@@ -281,47 +325,50 @@ const AdminDashboard = () => {
       </div>
 
       {/* Tabs Bar */}
-      <div className="flex items-center gap-2 p-1.5 rounded-2xl glass-card border border-slate-200 shadow-sm overflow-x-auto">
+      <div className="flex items-center gap-2 p-1.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm overflow-x-auto">
         <button
+          type="button"
           onClick={() => setActiveTab('pending')}
-          className={`px-5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all flex items-center gap-2 shrink-0 ${
+          className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-colors flex items-center gap-2 shrink-0 ${
             activeTab === 'pending'
-              ? 'bg-indigo-600 text-white shadow-md'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              ? 'bg-indigo-600 dark:bg-indigo-500 text-white shadow-sm'
+              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
           <Clock size={16} />
           <span>Pending Approvals</span>
           {pendingBookings.length > 0 && (
-            <span className="px-2 py-0.5 rounded-full text-[10px] bg-amber-400 text-slate-950 font-bold">
+            <span className="px-2 py-0.5 rounded-full text-[10px] bg-amber-400 text-slate-950 font-bold tabular-nums">
               {pendingBookings.length}
             </span>
           )}
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveTab('active')}
-          className={`px-5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all flex items-center gap-2 shrink-0 ${
+          className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-colors flex items-center gap-2 shrink-0 ${
             activeTab === 'active'
-              ? 'bg-indigo-600 text-white shadow-md'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              ? 'bg-indigo-600 dark:bg-indigo-500 text-white shadow-sm'
+              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
           <Car size={16} />
           <span>Live Vehicles</span>
           {activeBookings.length > 0 && (
-            <span className="px-2 py-0.5 rounded-full text-[10px] bg-emerald-400 text-slate-950 font-bold">
+            <span className="px-2 py-0.5 rounded-full text-[10px] bg-emerald-400 text-slate-950 font-bold tabular-nums">
               {activeBookings.length}
             </span>
           )}
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveTab('slots')}
-          className={`px-5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all flex items-center gap-2 shrink-0 ${
+          className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-colors flex items-center gap-2 shrink-0 ${
             activeTab === 'slots'
-              ? 'bg-indigo-600 text-white shadow-md'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              ? 'bg-indigo-600 dark:bg-indigo-500 text-white shadow-sm'
+              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
           <LayoutGrid size={16} />
@@ -329,15 +376,16 @@ const AdminDashboard = () => {
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveTab('history')}
-          className={`px-5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all flex items-center gap-2 shrink-0 ${
+          className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-colors flex items-center gap-2 shrink-0 ${
             activeTab === 'history'
-              ? 'bg-indigo-600 text-white shadow-md'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              ? 'bg-indigo-600 dark:bg-indigo-500 text-white shadow-sm'
+              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
           }`}
         >
           <Receipt size={16} />
-          <span>Transactions & Audit</span>
+          <span>Transactions &amp; Audit</span>
         </button>
       </div>
 
@@ -346,84 +394,86 @@ const AdminDashboard = () => {
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-xl font-extrabold text-slate-900">
+              <h2 className="text-xl font-extrabold text-slate-900 dark:text-slate-50">
                 Pending Booking Queue ({pendingBookings.length})
               </h2>
-              <p className="text-xs text-slate-500">Review incoming parking requests and assign entry pass</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Review incoming parking requests and assign entry pass</p>
             </div>
           </div>
 
           {pendingBookings.length === 0 ? (
-            <div className="glass-card rounded-2xl p-12 text-center border space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl p-12 text-center border border-slate-200 dark:border-slate-800 space-y-3">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
                 <Check size={24} />
               </div>
-              <h3 className="font-bold text-slate-800 text-base">All caught up!</h3>
-              <p className="text-xs text-slate-500">No pending vehicle reservation requests.</p>
+              <h3 className="font-bold text-slate-800 dark:text-slate-100 text-base">All caught up!</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">No pending vehicle reservation requests.</p>
             </div>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               {pendingBookings.map((booking) => (
                 <motion.div
                   key={booking._id}
-                  initial={{ opacity: 0, scale: 0.97 }}
+                  initial={{ opacity: 0, scale: 0.98 }}
                   animate={{ opacity: 1, scale: 1 }}
-                  className="glass-card rounded-2xl border-2 border-amber-200 overflow-hidden shadow-lg shadow-amber-500/5 flex flex-col justify-between"
+                  className="bg-white dark:bg-slate-900 rounded-2xl border border-amber-300/80 dark:border-amber-800/70 overflow-hidden shadow-sm flex flex-col justify-between"
                 >
-                  <div className="p-4 bg-gradient-to-r from-amber-500 to-orange-500 text-white flex items-center justify-between">
+                  <div className="p-4 bg-slate-900 dark:bg-slate-950 text-white flex items-center justify-between border-b border-amber-500/40">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-md flex items-center justify-center">
-                        {booking.vehicleType === 'Car' ? <Car size={22} /> : <Bike size={22} />}
+                      <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center">
+                        {booking.vehicleType === 'Car' ? <Car size={20} /> : <Bike size={20} />}
                       </div>
                       <div>
                         <div className="font-mono font-bold text-lg">{booking.vehicleNumber}</div>
-                        <div className="text-xs text-amber-100">{booking.vehicleModel || `${booking.vehicleType} Vehicle`}</div>
+                        <div className="text-xs text-slate-300">{booking.vehicleModel || `${booking.vehicleType} Vehicle`}</div>
                       </div>
                     </div>
 
-                    <div className="text-right">
-                      <div className="text-xs text-amber-100 uppercase font-semibold">Est. Fare</div>
+                    <div className="text-right tabular-nums">
+                      <div className="text-[11px] text-amber-300 uppercase font-semibold">Est. Fare</div>
                       <div className="text-xl font-extrabold text-white">{formatCurrency(booking.totalAmount)}</div>
                     </div>
                   </div>
 
                   <div className="p-5 space-y-4">
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 rounded-xl bg-slate-50 text-xs">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700 text-xs">
                       <div>
-                        <span className="text-slate-400 block text-[10px] uppercase font-semibold">Driver</span>
-                        <span className="font-bold text-slate-800">{booking.ownerName}</span>
+                        <span className="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-semibold">Driver</span>
+                        <span className="font-bold text-slate-800 dark:text-slate-100">{booking.ownerName}</span>
                       </div>
                       <div>
-                        <span className="text-slate-400 block text-[10px] uppercase font-semibold">Phone</span>
-                        <span className="font-bold text-slate-800">{booking.phoneNumber}</span>
+                        <span className="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-semibold">Phone</span>
+                        <span className="font-bold text-slate-800 dark:text-slate-100 tabular-nums">{booking.phoneNumber}</span>
                       </div>
                       <div>
-                        <span className="text-slate-400 block text-[10px] uppercase font-semibold">Assigned Bay</span>
-                        <span className="font-extrabold text-indigo-600">
+                        <span className="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-semibold">Assigned Bay</span>
+                        <span className="font-extrabold text-indigo-600 dark:text-indigo-400">
                           {booking.slot?.slotNumber} (Z{booking.slot?.zone})
                         </span>
                       </div>
                       <div>
-                        <span className="text-slate-400 block text-[10px] uppercase font-semibold">Stay Est.</span>
-                        <span className="font-bold text-slate-800">{booking.requestedDuration} Hours</span>
+                        <span className="text-slate-500 dark:text-slate-400 block text-[10px] uppercase font-semibold">Stay Est.</span>
+                        <span className="font-bold text-slate-800 dark:text-slate-100">{booking.requestedDuration} Day(s)</span>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-3 pt-2">
                       <button
+                        type="button"
                         onClick={() => handleApprove(booking._id)}
-                        className="flex-1 py-2.5 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-500/20 transition-all flex items-center justify-center gap-1.5"
+                        className="flex-1 py-2.5 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-colors flex items-center justify-center gap-1.5"
                       >
                         <Check size={16} />
-                        <span>Approve & Check-In</span>
+                        <span>Approve &amp; Check-In</span>
                       </button>
 
                       <button
+                        type="button"
                         onClick={() => {
                           setRejectingBooking(booking);
                           setRejectionReason('Facility full at requested time');
                         }}
-                        className="px-4 py-2.5 rounded-xl font-bold text-xs bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 transition-all flex items-center justify-center gap-1.5"
+                        className="px-4 py-2.5 rounded-xl font-bold text-xs bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-950 text-rose-600 dark:text-rose-300 border border-rose-200 dark:border-rose-900/70 transition-colors flex items-center justify-center gap-1.5"
                       >
                         <X size={16} />
                         <span>Reject</span>
@@ -442,20 +492,20 @@ const AdminDashboard = () => {
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-xl font-extrabold text-slate-900">
+              <h2 className="text-xl font-extrabold text-slate-900 dark:text-slate-50">
                 Currently Parked Vehicles ({activeBookings.length})
               </h2>
-              <p className="text-xs text-slate-500">Live duration timers, overtime monitors, and exit settlement</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Live duration timers, overtime monitors, and exit settlement</p>
             </div>
           </div>
 
           {activeBookings.length === 0 ? (
-            <div className="glass-card rounded-2xl p-12 text-center border space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl p-12 text-center border border-slate-200 dark:border-slate-800 space-y-3">
+              <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center mx-auto">
                 <Car size={24} />
               </div>
-              <h3 className="font-bold text-slate-800 text-base">No active vehicles parked</h3>
-              <p className="text-xs text-slate-500">All parking bays are currently unoccupied.</p>
+              <h3 className="font-bold text-slate-800 dark:text-slate-100 text-base">No active vehicles parked</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">All parking bays are currently unoccupied.</p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -478,15 +528,15 @@ const AdminDashboard = () => {
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Add New Slot Card */}
             <div className="lg:col-span-1">
-              <div className="glass-card p-6 rounded-2xl border shadow-sm space-y-4 sticky top-24">
-                <div className="flex items-center gap-2 text-slate-900 font-extrabold text-base">
-                  <PlusCircle size={20} className="text-indigo-600" />
+              <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4 sticky top-24">
+                <div className="flex items-center gap-2 text-slate-900 dark:text-slate-50 font-extrabold text-base">
+                  <PlusCircle size={20} className="text-indigo-600 dark:text-indigo-400" />
                   <span>Add New Parking Slot</span>
                 </div>
 
                 <form onSubmit={handleCreateSlot} className="space-y-3 text-xs">
                   <div>
-                    <label className="block font-bold uppercase tracking-wider text-slate-600 mb-1">
+                    <label className="block font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
                       Slot Identifier *
                     </label>
                     <input
@@ -495,19 +545,19 @@ const AdminDashboard = () => {
                       placeholder="e.g. A1-09, C2-11"
                       value={newSlot.slotNumber}
                       onChange={(e) => setNewSlot({ ...newSlot, slotNumber: e.target.value })}
-                      className="w-full px-3 py-2.5 rounded-xl border font-mono font-bold focus:ring-2 focus:ring-indigo-500/20 uppercase"
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono font-bold focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 uppercase outline-none"
                     />
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block font-bold uppercase tracking-wider text-slate-600 mb-1">
+                      <label className="block font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
                         Floor Level
                       </label>
                       <select
                         value={newSlot.floor}
                         onChange={(e) => setNewSlot({ ...newSlot, floor: e.target.value })}
-                        className="w-full px-3 py-2.5 rounded-xl border font-medium focus:ring-2 focus:ring-indigo-500/20"
+                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-medium focus:ring-2 focus:ring-indigo-500/20 outline-none"
                       >
                         <option value={1}>Floor 1</option>
                         <option value={2}>Floor 2</option>
@@ -516,13 +566,13 @@ const AdminDashboard = () => {
                     </div>
 
                     <div>
-                      <label className="block font-bold uppercase tracking-wider text-slate-600 mb-1">
+                      <label className="block font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
                         Zone
                       </label>
                       <select
                         value={newSlot.zone}
                         onChange={(e) => setNewSlot({ ...newSlot, zone: e.target.value })}
-                        className="w-full px-3 py-2.5 rounded-xl border font-medium focus:ring-2 focus:ring-indigo-500/20"
+                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-medium focus:ring-2 focus:ring-indigo-500/20 outline-none"
                       >
                         <option value="A">Zone A</option>
                         <option value="B">Zone B</option>
@@ -532,15 +582,17 @@ const AdminDashboard = () => {
                   </div>
 
                   <div>
-                    <label className="block font-bold uppercase tracking-wider text-slate-600 mb-1">
+                    <label className="block font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
                       Vehicle Bay Type
                     </label>
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
                         onClick={() => setNewSlot({ ...newSlot, type: 'Car' })}
-                        className={`p-2 rounded-xl border font-bold flex items-center justify-center gap-1.5 transition-all ${
-                          newSlot.type === 'Car' ? 'bg-indigo-50 border-indigo-500 text-indigo-700' : 'text-slate-600'
+                        className={`p-2 rounded-xl border font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                          newSlot.type === 'Car'
+                            ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-500 text-indigo-700 dark:text-indigo-300'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
                         }`}
                       >
                         <Car size={16} /> Car (₹50)
@@ -548,8 +600,10 @@ const AdminDashboard = () => {
                       <button
                         type="button"
                         onClick={() => setNewSlot({ ...newSlot, type: 'Bike' })}
-                        className={`p-2 rounded-xl border font-bold flex items-center justify-center gap-1.5 transition-all ${
-                          newSlot.type === 'Bike' ? 'bg-purple-50 border-purple-500 text-purple-700' : 'text-slate-600'
+                        className={`p-2 rounded-xl border font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                          newSlot.type === 'Bike'
+                            ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-500 text-indigo-700 dark:text-indigo-300'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
                         }`}
                       >
                         <Bike size={16} /> Bike (₹20)
@@ -560,7 +614,7 @@ const AdminDashboard = () => {
                   <button
                     type="submit"
                     disabled={addingSlot}
-                    className="w-full mt-2 py-3 rounded-xl font-bold text-white gradient-brand hover:opacity-95 shadow-md shadow-indigo-500/20 disabled:opacity-50 transition-all flex items-center justify-center gap-2"
+                    className="w-full mt-2 py-3 rounded-xl font-bold text-white bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600 shadow-sm disabled:opacity-50 transition-colors flex items-center justify-center gap-2"
                   >
                     {addingSlot ? 'Adding Bay...' : 'Save & Register Slot'}
                   </button>
@@ -576,28 +630,34 @@ const AdminDashboard = () => {
                   <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
+                    aria-label="Search slots"
                     placeholder="Search slot or zone..."
                     value={slotSearch}
                     onChange={(e) => setSlotSearch(e.target.value)}
-                    className="pl-8 pr-3 py-1.5 rounded-xl border text-xs w-44"
+                    className="pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-xs w-44 outline-none"
                   />
                 </div>
 
                 <div className="flex items-center gap-2 text-xs">
                   <select
+                    aria-label="Filter by floor"
                     value={slotFilterFloor}
                     onChange={(e) => setSlotFilterFloor(e.target.value)}
-                    className="px-2.5 py-1.5 rounded-xl border text-xs font-semibold"
+                    className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-xs font-semibold outline-none"
                   >
                     <option value="All">All Floors</option>
-                    <option value="1">Floor 1</option>
-                    <option value="2">Floor 2</option>
+                    {availableFloors.map((floor) => (
+                      <option key={floor} value={String(floor)}>
+                        Floor {floor}
+                      </option>
+                    ))}
                   </select>
 
                   <select
+                    aria-label="Filter by vehicle type"
                     value={slotFilterType}
                     onChange={(e) => setSlotFilterType(e.target.value)}
-                    className="px-2.5 py-1.5 rounded-xl border text-xs font-semibold"
+                    className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-xs font-semibold outline-none"
                   >
                     <option value="All">All Types</option>
                     <option value="Car">Cars</option>
@@ -607,32 +667,32 @@ const AdminDashboard = () => {
               </div>
 
               {/* Slots Table */}
-              <div className="glass-card rounded-2xl border shadow-sm overflow-hidden">
+              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
                 <div className="max-h-[550px] overflow-y-auto">
-                  <table className="min-w-full divide-y divide-slate-200 text-xs">
-                    <thead className="bg-slate-50 sticky top-0 font-bold uppercase tracking-wider text-slate-500 z-10">
+                  <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+                    <thead className="bg-slate-50 dark:bg-slate-950 sticky top-0 font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 z-10">
                       <tr>
                         <th className="px-4 py-3 text-left">Slot</th>
                         <th className="px-4 py-3 text-left">Location</th>
-                        <th className="px-4 py-3 text-left">Type & Rate</th>
+                        <th className="px-4 py-3 text-left">Type &amp; Rate</th>
                         <th className="px-4 py-3 text-left">Status</th>
                         <th className="px-4 py-3 text-right">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 bg-white">
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
                       {filteredSlots.map((slot) => {
                         const badge = getStatusBadgeConfig(slot.status);
                         return (
-                          <tr key={slot._id} className="hover:bg-slate-50/60 transition-colors">
-                            <td className="px-4 py-3 whitespace-nowrap font-mono font-extrabold text-slate-900">
+                          <tr key={slot._id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
+                            <td className="px-4 py-3 whitespace-nowrap font-mono font-extrabold text-slate-900 dark:text-slate-50">
                               {slot.slotNumber}
                             </td>
-                            <td className="px-4 py-3 whitespace-nowrap text-slate-600 font-medium">
+                            <td className="px-4 py-3 whitespace-nowrap text-slate-600 dark:text-slate-300 font-medium">
                               Floor {slot.floor} · Zone {slot.zone}
                             </td>
-                            <td className="px-4 py-3 whitespace-nowrap">
-                              <span className="font-semibold text-slate-800">{slot.type}</span>
-                              <span className="text-[10px] text-slate-400 block">{formatCurrency(slot.basePrice || (slot.type === 'Car' ? 50 : 20))} base</span>
+                            <td className="px-4 py-3 whitespace-nowrap tabular-nums">
+                              <span className="font-semibold text-slate-800 dark:text-slate-100">{slot.type}</span>
+                              <span className="text-[10px] text-slate-500 dark:text-slate-400 block">{formatCurrency(slot.basePrice || (slot.type === 'Car' ? 50 : 20))} base</span>
                             </td>
                             <td className="px-4 py-3 whitespace-nowrap">
                               <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${badge.bg} inline-flex items-center gap-1`}>
@@ -642,20 +702,24 @@ const AdminDashboard = () => {
                             </td>
                             <td className="px-4 py-3 whitespace-nowrap text-right space-x-1.5">
                               <button
+                                type="button"
                                 onClick={() => handleToggleSlotStatus(slot)}
                                 className={`p-1.5 rounded-lg border text-[11px] font-bold transition-colors ${
                                   slot.status === 'Maintenance' 
-                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100' 
-                                    : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100' 
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700'
                                 }`}
                                 title={slot.status === 'Maintenance' ? 'Reopen Slot' : 'Set to Maintenance'}
+                                aria-label={slot.status === 'Maintenance' ? `Reopen Slot ${slot.slotNumber}` : `Set Slot ${slot.slotNumber} to Maintenance`}
                               >
                                 <Wrench size={13} />
                               </button>
                               <button
+                                type="button"
                                 onClick={() => handleDeleteSlot(slot._id, slot.slotNumber)}
-                                className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 border border-rose-200 transition-colors"
+                                className="p-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-950 border border-rose-200 dark:border-rose-900/70 transition-colors"
                                 title="Delete Slot"
+                                aria-label={`Delete Slot ${slot.slotNumber}`}
                               >
                                 <Trash2 size={13} />
                               </button>
@@ -677,31 +741,32 @@ const AdminDashboard = () => {
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h2 className="text-xl font-extrabold text-slate-900">
-                Booking Transactions & Revenue Logs ({allBookings.length})
+              <h2 className="text-xl font-extrabold text-slate-900 dark:text-slate-50">
+                Booking Transactions &amp; Revenue Logs ({allBookings.length})
               </h2>
-              <p className="text-xs text-slate-500">Comprehensive audit records for all parking requests</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Comprehensive audit records for all parking requests</p>
             </div>
 
             <div className="relative">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
+                aria-label="Search transaction logs"
                 placeholder="Search ticket, driver, vehicle..."
                 value={historySearch}
                 onChange={(e) => setHistorySearch(e.target.value)}
-                className="pl-8 pr-3 py-2 rounded-xl border text-xs w-60"
+                className="pl-8 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-xs w-60 outline-none"
               />
             </div>
           </div>
 
-          <div className="glass-card rounded-2xl border shadow-sm overflow-hidden">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
             <div className="overflow-x-auto max-h-[600px] overflow-y-auto">
-              <table className="min-w-full divide-y divide-slate-200 text-xs">
-                <thead className="bg-slate-50 sticky top-0 font-bold uppercase tracking-wider text-slate-500 z-10">
+              <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+                <thead className="bg-slate-50 dark:bg-slate-950 sticky top-0 font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 z-10">
                   <tr>
                     <th className="px-4 py-3.5 text-left">Ticket #</th>
-                    <th className="px-4 py-3.5 text-left">Driver & Vehicle</th>
+                    <th className="px-4 py-3.5 text-left">Driver &amp; Vehicle</th>
                     <th className="px-4 py-3.5 text-left">Slot</th>
                     <th className="px-4 py-3.5 text-left">Time In / Out</th>
                     <th className="px-4 py-3.5 text-left">Duration</th>
@@ -710,27 +775,27 @@ const AdminDashboard = () => {
                     <th className="px-4 py-3.5 text-center">Receipt</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 bg-white">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
                   {filteredHistory.map((booking) => {
                     const badge = getStatusBadgeConfig(booking.status);
                     return (
-                      <tr key={booking._id} className="hover:bg-slate-50/60 transition-colors">
-                        <td className="px-4 py-3 whitespace-nowrap font-mono font-bold text-slate-800">
+                      <tr key={booking._id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
+                        <td className="px-4 py-3 whitespace-nowrap font-mono font-bold text-slate-800 dark:text-slate-100">
                           {booking.ticketNumber || `TKT-${booking._id.substring(0, 8).toUpperCase()}`}
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
-                          <div className="font-bold text-slate-900">{booking.ownerName || booking.user?.name}</div>
-                          <div className="font-mono text-slate-500 text-[10px]">{booking.vehicleNumber} ({booking.vehicleType})</div>
+                          <div className="font-bold text-slate-900 dark:text-slate-50">{booking.ownerName || booking.user?.name}</div>
+                          <div className="font-mono text-slate-500 dark:text-slate-400 text-[10px]">{booking.vehicleNumber} ({booking.vehicleType})</div>
                         </td>
-                        <td className="px-4 py-3 whitespace-nowrap font-medium text-slate-700">
+                        <td className="px-4 py-3 whitespace-nowrap font-medium text-slate-700 dark:text-slate-200">
                           Slot {booking.slot?.slotNumber || '-'}
                         </td>
-                        <td className="px-4 py-3 whitespace-nowrap text-slate-500 text-[11px]">
+                        <td className="px-4 py-3 whitespace-nowrap text-slate-500 dark:text-slate-400 text-[11px]">
                           <div>In: {booking.startTime ? formatDateTime(booking.startTime) : '-'}</div>
                           {booking.endTime && <div>Out: {formatDateTime(booking.endTime)}</div>}
                         </td>
-                        <td className="px-4 py-3 whitespace-nowrap text-slate-600">
-                          {booking.actualDuration ? `${booking.actualDuration} hrs` : `${booking.requestedDuration} hrs`}
+                        <td className="px-4 py-3 whitespace-nowrap text-slate-600 dark:text-slate-300 tabular-nums">
+                          {booking.actualDuration ? `${booking.actualDuration} Day(s)` : `${booking.requestedDuration} Day(s)`}
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${badge.bg} inline-flex items-center gap-1`}>
@@ -738,14 +803,16 @@ const AdminDashboard = () => {
                             {badge.label}
                           </span>
                         </td>
-                        <td className="px-4 py-3 whitespace-nowrap text-right font-extrabold text-slate-900">
+                        <td className="px-4 py-3 whitespace-nowrap text-right font-extrabold text-slate-900 dark:text-slate-50 tabular-nums">
                           {formatCurrency(booking.totalAmount)}
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap text-center">
                           <button
+                            type="button"
                             onClick={() => setCompletedReceipt(booking)}
-                            className="p-1 rounded-lg text-indigo-600 hover:bg-indigo-50 border border-indigo-100"
+                            className="p-1.5 rounded-lg text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 border border-indigo-100 dark:border-indigo-900/70"
                             title="Invoice"
+                            aria-label={`View invoice for ${booking.vehicleNumber}`}
                           >
                             <Receipt size={14} />
                           </button>
@@ -768,8 +835,8 @@ const AdminDashboard = () => {
         maxWidth="max-w-md"
       >
         <div className="space-y-4">
-          <p className="text-xs text-slate-600">
-            Select a rejection reason for vehicle <strong className="text-slate-900">{rejectingBooking?.vehicleNumber}</strong>:
+          <p className="text-xs text-slate-600 dark:text-slate-300">
+            Select a rejection reason for vehicle <strong className="text-slate-900 dark:text-slate-50">{rejectingBooking?.vehicleNumber}</strong>:
           </p>
 
           <div className="space-y-2">
@@ -783,10 +850,10 @@ const AdminDashboard = () => {
                 key={idx}
                 type="button"
                 onClick={() => setRejectionReason(preset)}
-                className={`w-full text-left p-2.5 rounded-xl border text-xs font-medium transition-all ${
+                className={`w-full text-left p-2.5 rounded-xl border text-xs font-medium transition-colors ${
                   rejectionReason === preset 
-                    ? 'bg-indigo-50 border-indigo-500 text-indigo-700' 
-                    : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                    ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-500 text-indigo-700 dark:text-indigo-300' 
+                    : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                 }`}
               >
                 {preset}
@@ -795,34 +862,56 @@ const AdminDashboard = () => {
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
               Custom Reason Note
             </label>
             <textarea
               rows={2}
               value={rejectionReason}
               onChange={(e) => setRejectionReason(e.target.value)}
-              className="w-full p-2.5 rounded-xl border text-xs outline-none focus:ring-2 focus:ring-indigo-500/20"
+              className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs outline-none focus:ring-2 focus:ring-indigo-500/20"
               placeholder="Provide reason for rejection..."
             />
           </div>
 
           <div className="flex items-center justify-end gap-2 pt-2">
-            <button
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={rejectLoading}
               onClick={() => setRejectingBooking(null)}
-              className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100"
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              size="sm"
+              loading={rejectLoading}
               onClick={handleConfirmReject}
-              className="px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shadow-md shadow-rose-500/20"
             >
               Confirm Rejection
-            </button>
+            </Button>
           </div>
         </div>
       </Modal>
+
+      {/* Confirmation Modal */}
+      <ConfirmModal
+        isOpen={Boolean(confirmAction)}
+        onClose={() => !confirmLoading && setConfirmAction(null)}
+        onConfirm={handleConfirmAction}
+        loading={confirmLoading}
+        title={confirmAction?.type === 'end' ? 'End Parking Session' : `Delete Slot ${confirmAction?.label || ''}`}
+        message={
+          confirmAction?.type === 'end'
+            ? 'End this vehicle parking session and generate the final invoice?'
+            : `Are you sure you want to permanently delete Slot ${confirmAction?.label}? This action cannot be undone.`
+        }
+        confirmText={confirmAction?.type === 'end' ? 'End Session & Settle' : 'Delete Slot'}
+        variant={confirmAction?.type === 'end' ? 'primary' : 'danger'}
+      />
 
       {/* Completed Session Receipt Modal */}
       <ReceiptModal

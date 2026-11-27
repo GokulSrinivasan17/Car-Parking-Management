@@ -9,6 +9,7 @@
     "install-all": "cd server && npm install && cd ../client && npm install"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "concurrently": "^8.2.2"
   }
 }

@@ -15,25 +15,25 @@ const ToastItem = ({ toast, onRemove }) => {
       case 'success':
         return {
           icon: <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />,
-          bg: 'bg-white border-emerald-200 text-slate-800 shadow-emerald-500/10',
+          bg: 'bg-white dark:bg-slate-900 border-emerald-200 dark:border-emerald-800/80 text-slate-800 dark:text-slate-100 shadow-emerald-500/10',
           bar: 'bg-emerald-500'
         };
       case 'error':
         return {
           icon: <XCircle className="w-5 h-5 text-rose-500 shrink-0" />,
-          bg: 'bg-white border-rose-200 text-slate-800 shadow-rose-500/10',
+          bg: 'bg-white dark:bg-slate-900 border-rose-200 dark:border-rose-800/80 text-slate-800 dark:text-slate-100 shadow-rose-500/10',
           bar: 'bg-rose-500'
         };
       case 'warning':
         return {
           icon: <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0" />,
-          bg: 'bg-white border-amber-200 text-slate-800 shadow-amber-500/10',
+          bg: 'bg-white dark:bg-slate-900 border-amber-200 dark:border-amber-800/80 text-slate-800 dark:text-slate-100 shadow-amber-500/10',
           bar: 'bg-amber-500'
         };
       default:
         return {
           icon: <Info className="w-5 h-5 text-indigo-500 shrink-0" />,
-          bg: 'bg-white border-indigo-200 text-slate-800 shadow-indigo-500/10',
+          bg: 'bg-white dark:bg-slate-900 border-indigo-200 dark:border-indigo-800/80 text-slate-800 dark:text-slate-100 shadow-indigo-500/10',
           bar: 'bg-indigo-500'
         };
     }

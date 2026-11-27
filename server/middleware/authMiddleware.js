@@ -20,7 +20,7 @@ const protect = async (req, res, next) => {
                 return res.status(401).json({ message: 'Not authorized, invalid token payload' });
             }
 
-            req.user = await User.findById(decoded.id).select('-password');
+            req.user = await User.findById(decoded.id).select('-password').lean();
 
             if (!req.user) {
                 return res.status(401).json({ message: 'Not authorized, user no longer exists' });
@@ -67,7 +67,7 @@ const optionalProtect = async (req, res, next) => {
             if (token) {
                 const decoded = jwt.verify(token, process.env.JWT_SECRET);
                 if (mongoose.Types.ObjectId.isValid(decoded.id)) {
-                    req.user = await User.findById(decoded.id).select('-password');
+                    req.user = await User.findById(decoded.id).select('-password').lean();
                 }
             }
         } catch (error) {

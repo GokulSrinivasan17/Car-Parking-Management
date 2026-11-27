@@ -4,6 +4,8 @@ import AuthContext from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { motion } from 'framer-motion';
 import { User, Mail, Phone, Lock, Eye, EyeOff, UserPlus, Car } from 'lucide-react';
+import Input from '../components/ui/Input';
+import Button from '../components/ui/Button';
 
 const Register = () => {
   const [formData, setFormData] = useState({
@@ -54,134 +56,92 @@ const Register = () => {
   };
 
   return (
-    <div className="min-h-[calc(100vh-80px)] flex items-center justify-center px-4 py-12 relative">
-      {/* Background glow accents */}
-      <div className="absolute top-1/3 left-1/4 w-80 h-80 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute bottom-1/3 right-1/4 w-80 h-80 bg-purple-500/10 rounded-full blur-3xl pointer-events-none" />
-
+    <div className="min-h-[calc(100vh-80px)] flex items-center justify-center px-4 py-12">
       <motion.div
-        initial={{ opacity: 0, scale: 0.96, y: 15 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ duration: 0.3 }}
-        className="w-full max-w-md glass-card rounded-3xl p-8 border shadow-2xl relative z-10"
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.25 }}
+        className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl p-8 border border-slate-200 dark:border-slate-800 shadow-sm"
       >
         {/* Header */}
         <div className="text-center mb-8 space-y-2">
-          <div className="w-12 h-12 rounded-2xl gradient-brand flex items-center justify-center text-white mx-auto shadow-lg shadow-indigo-500/30 mb-4">
-            <Car size={26} />
+          <div className="w-11 h-11 rounded-xl bg-indigo-600 dark:bg-indigo-500 flex items-center justify-center text-white mx-auto shadow-sm mb-3">
+            <Car size={22} />
           </div>
-          <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+          <h1 className="text-2xl font-extrabold text-slate-900 dark:text-slate-50 tracking-tight">
             Create an Account
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-500">
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
             Join ParkSmart for smart, effortless vehicle parking
           </p>
         </div>
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
-              Full Name *
-            </label>
-            <div className="relative">
-              <User size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                name="name"
-                required
-                placeholder="John Doe"
-                value={formData.name}
-                onChange={handleChange}
-                className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 text-sm font-medium outline-none transition-all"
-              />
-            </div>
-          </div>
+          <Input
+            label="Full Name *"
+            type="text"
+            name="name"
+            icon={User}
+            required
+            placeholder="John Doe"
+            value={formData.name}
+            onChange={handleChange}
+          />
 
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
-              Email Address *
-            </label>
-            <div className="relative">
-              <Mail size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="email"
-                name="email"
-                required
-                placeholder="john@example.com"
-                value={formData.email}
-                onChange={handleChange}
-                className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 text-sm font-medium outline-none transition-all"
-              />
-            </div>
-          </div>
+          <Input
+            label="Email Address *"
+            type="email"
+            name="email"
+            icon={Mail}
+            required
+            placeholder="john@example.com"
+            value={formData.email}
+            onChange={handleChange}
+          />
 
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
-              Phone Number *
-            </label>
-            <div className="relative">
-              <Phone size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="tel"
-                name="phone"
-                required
-                placeholder="9876543210"
-                value={formData.phone}
-                onChange={handleChange}
-                className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 text-sm font-medium outline-none transition-all"
-              />
-            </div>
-          </div>
+          <Input
+            label="Phone Number *"
+            type="tel"
+            name="phone"
+            icon={Phone}
+            required
+            placeholder="9876543210"
+            value={formData.phone}
+            onChange={handleChange}
+          />
 
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
-              Create Password *
-            </label>
-            <div className="relative">
-              <Lock size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type={showPassword ? 'text' : 'password'}
-                name="password"
-                required
-                placeholder="Minimum 6 characters"
-                value={formData.password}
-                onChange={handleChange}
-                className="w-full pl-10 pr-11 py-3 rounded-xl border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 text-sm font-medium outline-none transition-all"
-              />
+          <Input
+            label="Create Password *"
+            type={showPassword ? 'text' : 'password'}
+            name="password"
+            icon={Lock}
+            required
+            placeholder="Minimum 6 characters"
+            value={formData.password}
+            onChange={handleChange}
+            rightElement={
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg"
               >
-                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
               </button>
-            </div>
-          </div>
+            }
+          />
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full mt-2 py-3.5 rounded-xl font-bold text-sm text-white gradient-brand hover:opacity-95 shadow-lg shadow-indigo-500/25 disabled:opacity-50 transition-all flex items-center justify-center gap-2"
-          >
-            {loading ? (
-              <>
-                <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                <span>Creating Account...</span>
-              </>
-            ) : (
-              <>
-                <UserPlus size={18} />
-                <span>Create ParkSmart Account</span>
-              </>
-            )}
-          </button>
+          <Button type="submit" loading={loading} size="lg" className="w-full mt-2">
+            <UserPlus size={17} />
+            <span>{loading ? 'Creating Account...' : 'Create ParkSmart Account'}</span>
+          </Button>
         </form>
 
         {/* Footer link */}
-        <div className="mt-8 text-center text-xs text-slate-500">
+        <div className="mt-7 text-center text-xs text-slate-500 dark:text-slate-400">
           Already have an account?{' '}
-          <Link to="/login" className="font-bold text-indigo-600 hover:underline">
+          <Link to="/login" className="font-bold text-indigo-600 dark:text-indigo-400 hover:underline">
             Sign in here
           </Link>
         </div>

@@ -131,7 +131,7 @@ carparking/
 
 ### 2. Live Stay Duration Ticker & Dynamic Billing
 - Active passes update every second with a real-time elapsed timer (`0h 15m 32s`).
-- Dynamic accrued fare calculator reflecting base rate + additional hourly stay.
+- Dynamic accrued fare calculator reflecting base rate + additional daily stay.
 - Automatic overtime warnings if vehicle stays beyond requested duration.
 
 ### 3. Digital Ticket & Printable Tax Invoice
@@ -144,10 +144,11 @@ carparking/
 - Slot Management: Add new bays, toggle maintenance mode, or delete slots.
 - Transaction logs: Searchable audit trail across all completed and cancelled bookings.
 
-### 5. Seamless UI/UX Design
-- Glassmorphism, subtle background blurs, animated hover effects, and custom scrollbars.
-- In-app toast notification system replacing browser popups.
-- Responsive layout with dark and light accents for mobile, tablet, and desktop.
+### 5. UI/UX, Accessibility & ParkSmart AI Assistant
+- Persistent Light and Dark themes with system preference detection and no-flash initial load.
+- Skeleton loaders, React error boundaries, session-expired recovery, and toast notifications.
+- Responsive layout for mobile, tablet, and desktop viewports.
+- Integrated **ParkSmart AI** assistant (Google Gemini backend) with safe Markdown rendering, suggested prompts, copy, retry, and clear-chat confirmation.
 
 ---
 
@@ -263,7 +264,7 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 | `GET` | `/api/bookings` | Admin | Get all bookings history across all users |
 | `GET` | `/api/bookings/mybookings` | Private | Get logged-in user's bookings |
 | `GET` | `/api/bookings/pending` | Admin | Get pending booking requests awaiting approval |
-| `GET` | `/api/bookings/active` | Private | Get all currently parked vehicles |
+| `GET` | `/api/bookings/active` | Admin | Get all currently parked vehicles |
 | `GET` | `/api/bookings/stats` | Admin | Get revenue & booking aggregate statistics |
 | `PUT` | `/api/bookings/:id/approve` | Admin | Approve pending booking & assign bay |
 | `PUT` | `/api/bookings/:id/reject` | Admin | Reject pending booking with reason note |
@@ -294,6 +295,47 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
    │      (Slot released to 'Available')                  │      (Revenue updated)
    │                                                      │
    └─► 8. View / Print Itemized Tax Invoice ◄─────────────┘
+```
+
+### 🤖 AI Assistant (`/api/ai`) & Health
+| Method | Endpoint | Access | Description |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/ai/chat` | Optional Auth | Send conversational message to ParkSmart AI (rate limited) |
+| `GET` | `/api/health` | Public | Backend health & database connection status |
+
+For full request schemas, Zod validation error formats, and pagination (`?page=&limit=`) documentation, see [server/docs/API.md](./server/docs/API.md).
+
+---
+
+## 🏗️ System Architecture
+
+```mermaid
+flowchart LR
+    Client["React 19 SPA (Vercel)"] -->|HTTPS JSON + JWT| API["Express API Server (Render)"]
+    API -->|Mongoose ODM + Atomic Updates| DB[("MongoDB Atlas")]
+    API -->|@google/genai| Gemini["Google Gemini API"]
+```
+
+---
+
+## 🧪 Running Tests
+
+```bash
+# 1. Backend mocked security, AI, validation & concurrency tests
+cd server
+npm test
+
+# 2. Backend real MongoDB integration & atomic concurrency tests (uses isolated temp mongod)
+npm run test:db
+
+# 3. Frontend React Testing Library tests & production build
+cd ../client
+npm test -- --watchAll=false
+npm run build
+
+# 4. Playwright E2E & responsive/theme tests (from project root)
+cd ..
+npx playwright test
 ```
 
 ---
