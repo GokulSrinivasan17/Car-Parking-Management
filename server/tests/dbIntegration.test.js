@@ -9,6 +9,7 @@ const { spawn } = require('node:child_process');
 const mongoose = require('mongoose');
 
 process.env.NODE_ENV = 'test';
+process.env.MONGO_URI = process.env.CI_MONGO_URI || 'mongodb://127.0.0.1:27017/parksmart_isolated_test';
 process.env.JWT_SECRET = 'test_jwt_secret_for_real_mongo_integration';
 
 const app = require('../index');
