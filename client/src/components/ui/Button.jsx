@@ -1,4 +1,5 @@
 import React from 'react';
+import { Loader2 } from 'lucide-react';
 
 const VARIANTS = {
   primary:
@@ -46,9 +47,10 @@ const Button = React.forwardRef(
         {...props}
       >
         {loading && (
-          <span
+          <Loader2
+            size={16}
             aria-hidden="true"
-            className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin shrink-0"
+            className="animate-spin motion-reduce:animate-none shrink-0"
           />
         )}
         {children}

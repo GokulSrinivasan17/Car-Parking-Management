@@ -60,9 +60,10 @@ describe('Phase 7 Stage 4 — Frontend Component Workflows', () => {
     fireEvent.click(screen.getByRole('button', { name: /Create ParkSmart Account/i }));
 
     expect(mockRegister).not.toHaveBeenCalled();
-    expect(await screen.findByText(/Password must be at least 6 characters/i)).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Password must be at least 6 characters/i);
 
     fireEvent.change(screen.getByPlaceholderText('Minimum 6 characters'), { target: { value: 'Password123' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Create ParkSmart Account/i }));
 
     await waitFor(() => {

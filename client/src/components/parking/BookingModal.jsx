@@ -3,8 +3,9 @@ import Modal from '../common/Modal';
 import AuthContext from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import api from '../../utils/api';
-import { Car, Bike, Clock, User, Phone, Hash, ShieldAlert, Sparkles } from 'lucide-react';
+import { Car, Bike, Clock, User, Phone, Hash, ShieldAlert, Sparkles, Loader2 } from 'lucide-react';
 import { formatCurrency } from '../../utils/helpers';
+import InlineError from '../feedback/InlineError';
 
 const BookingModal = ({ isOpen, onClose, slot, onBookingSuccess }) => {
   const { user } = useContext(AuthContext);
@@ -16,6 +17,7 @@ const BookingModal = ({ isOpen, onClose, slot, onBookingSuccess }) => {
   const [vehicleModel, setVehicleModel] = useState('');
   const [requestedDuration, setRequestedDuration] = useState(2);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (user) {
@@ -26,6 +28,7 @@ const BookingModal = ({ isOpen, onClose, slot, onBookingSuccess }) => {
       setVehicleNumber('');
       setVehicleModel('');
       setRequestedDuration(2);
+      setError('');
     }
   }, [user, isOpen, slot?._id]);
 
@@ -42,12 +45,16 @@ const BookingModal = ({ isOpen, onClose, slot, onBookingSuccess }) => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (loading) return;
 
     if (!vehicleNumber.trim()) {
-      showError('Please enter vehicle registration number');
+      const msg = 'Please enter vehicle registration number';
+      setError(msg);
+      showError(msg);
       return;
     }
 
+    setError('');
     setLoading(true);
     try {
       const payload = {
@@ -68,7 +75,9 @@ const BookingModal = ({ isOpen, onClose, slot, onBookingSuccess }) => {
       onClose();
     } catch (err) {
       console.error('Booking error:', err);
-      showError(err.response?.data?.message || 'Failed to submit booking request');
+      const msg = err.response?.data?.message || 'Failed to submit booking request';
+      setError(msg);
+      showError(msg);
     } finally {
       setLoading(false);
     }
@@ -204,12 +213,15 @@ const BookingModal = ({ isOpen, onClose, slot, onBookingSuccess }) => {
           <span>If your vehicle stays beyond requested duration, regular daily rate (+{formatCurrency(pricing.perDay)}/day) applies automatically upon exit.</span>
         </div>
 
+        <InlineError message={error} />
+
         {/* Modal Action Buttons */}
         <div className="flex items-center justify-end gap-3 pt-3">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2.5 rounded-xl text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            disabled={loading}
+            className="px-4 py-2.5 rounded-xl text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
           >
             Cancel
           </button>
@@ -220,7 +232,7 @@ const BookingModal = ({ isOpen, onClose, slot, onBookingSuccess }) => {
           >
             {loading ? (
               <>
-                <div className="w-4 h-4 rounded-full border-2 border-white border-t-transparent animate-spin" />
+                <Loader2 size={16} className="animate-spin motion-reduce:animate-none shrink-0" aria-hidden="true" />
                 <span>Sending...</span>
               </>
             ) : (

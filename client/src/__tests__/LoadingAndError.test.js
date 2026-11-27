@@ -7,6 +7,8 @@ import ErrorState from '../components/feedback/ErrorState';
 import EmptyState from '../components/feedback/EmptyState';
 import ErrorBoundary from '../components/feedback/ErrorBoundary';
 import ServerErrorPage from '../components/feedback/ServerErrorPage';
+import InlineError from '../components/feedback/InlineError';
+import ConfirmModal from '../components/common/ConfirmModal';
 import Button from '../components/ui/Button';
 
 const ThrowingComponent = ({ shouldThrow }) => {
@@ -96,5 +98,48 @@ describe('Phase 4 Custom Loading & Error System', () => {
     expect(screen.getByText('500')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Retry/i }));
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  test('InlineError renders red error alert only when message is present', () => {
+    const { container, rerender } = render(<InlineError message="" />);
+    expect(container.firstChild).toBeNull();
+
+    rerender(<InlineError message="Invalid credentials" />);
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Invalid credentials');
+    expect(alert.querySelector('svg')).toBeInTheDocument();
+  });
+
+  test('ConfirmModal shows loading spinner and inline error transitions cleanly', () => {
+    const onConfirm = jest.fn();
+    const { rerender } = render(
+      <ConfirmModal
+        isOpen={true}
+        onClose={() => {}}
+        onConfirm={onConfirm}
+        confirmText="Delete Slot"
+        loading={true}
+        error=""
+      />
+    );
+
+    const processingBtn = screen.getByRole('button', { name: /Processing/i });
+    expect(processingBtn).toBeDisabled();
+    expect(processingBtn.querySelector('svg')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    rerender(
+      <ConfirmModal
+        isOpen={true}
+        onClose={() => {}}
+        onConfirm={onConfirm}
+        confirmText="Delete Slot"
+        loading={false}
+        error="Cannot delete occupied slot"
+      />
+    );
+
+    expect(screen.getByRole('button', { name: /Delete Slot/i })).not.toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Cannot delete occupied slot');
   });
 });

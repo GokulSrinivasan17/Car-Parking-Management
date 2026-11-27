@@ -20,7 +20,8 @@ import {
   Search, 
   Receipt,
   ShieldCheck,
-  Zap
+  Zap,
+  Loader2
 } from 'lucide-react';
 import { formatCurrency, formatDateTime, getStatusBadgeConfig } from '../utils/helpers';
 import StatCard from '../components/common/StatCard';
@@ -30,6 +31,7 @@ import LiveParkingPass from '../components/parking/LiveParkingPass';
 import ReceiptModal from '../components/parking/ReceiptModal';
 import { AdminDashboardSkeleton } from '../components/feedback/Skeleton';
 import ErrorState from '../components/feedback/ErrorState';
+import InlineError from '../components/feedback/InlineError';
 import Button from '../components/ui/Button';
 import useVisibilityPolling from '../hooks/useVisibilityPolling';
 
@@ -52,6 +54,7 @@ const AdminDashboard = () => {
   const [rejectingBooking, setRejectingBooking] = useState(null);
   const [rejectionReason, setRejectionReason] = useState('');
   const [rejectLoading, setRejectLoading] = useState(false);
+  const [rejectError, setRejectError] = useState('');
 
   // Receipt modal for ending bookings
   const [completedReceipt, setCompletedReceipt] = useState(null);
@@ -59,6 +62,12 @@ const AdminDashboard = () => {
   // Confirmation modal for ending bookings or deleting slots
   const [confirmAction, setConfirmAction] = useState(null); // { type: 'end' | 'deleteSlot', id, label }
   const [confirmLoading, setConfirmLoading] = useState(false);
+  const [confirmError, setConfirmError] = useState('');
+
+  // Row/card action loading & inline errors
+  const [approvingId, setApprovingId] = useState(null);
+  const [togglingSlotId, setTogglingSlotId] = useState(null);
+  const [queueError, setQueueError] = useState('');
 
   // Add Slot Form State
   const [newSlot, setNewSlot] = useState({
@@ -68,6 +77,7 @@ const AdminDashboard = () => {
     type: 'Car'
   });
   const [addingSlot, setAddingSlot] = useState(false);
+  const [addSlotError, setAddSlotError] = useState('');
 
   // Slot filter & search
   const [slotFilterFloor, setSlotFilterFloor] = useState('All');
@@ -109,6 +119,8 @@ const AdminDashboard = () => {
       console.error('Error fetching admin data:', error);
       if (!stats && slots.length === 0) {
         setFetchError(true);
+      } else if (isManualRetry) {
+        showError('Failed to refresh facility telemetry. Please try again.');
       }
     } finally {
       setLoading(false);
@@ -117,18 +129,26 @@ const AdminDashboard = () => {
   };
 
   const handleApprove = async (bookingId) => {
+    if (approvingId) return;
+    setQueueError('');
+    setApprovingId(bookingId);
     try {
       await api.put(`/bookings/${bookingId}/approve`);
       showSuccess('Booking approved! Vehicle checked into slot.');
       fetchAllData();
     } catch (error) {
       console.error('Approval error:', error);
-      showError(error.response?.data?.message || 'Failed to approve booking');
+      const msg = error.response?.data?.message || 'Failed to approve booking';
+      setQueueError(msg);
+      showError(msg);
+    } finally {
+      setApprovingId(null);
     }
   };
 
   const handleConfirmReject = async () => {
     if (!rejectingBooking || rejectLoading) return;
+    setRejectError('');
     setRejectLoading(true);
     try {
       await api.put(`/bookings/${rejectingBooking._id}/reject`, {
@@ -140,23 +160,30 @@ const AdminDashboard = () => {
       fetchAllData();
     } catch (error) {
       console.error('Reject error:', error);
-      showError('Failed to reject booking request');
+      const msg = error.response?.data?.message || 'Failed to reject booking request';
+      setRejectError(msg);
+      showError(msg);
     } finally {
       setRejectLoading(false);
     }
   };
 
   const handleEndBooking = (bookingId) => {
+    setConfirmError('');
     setConfirmAction({ type: 'end', id: bookingId });
   };
 
   const handleCreateSlot = async (e) => {
     e.preventDefault();
+    if (addingSlot) return;
     if (!newSlot.slotNumber.trim()) {
-      showError('Please enter a slot number (e.g. A1-09)');
+      const msg = 'Please enter a slot number (e.g. A1-09)';
+      setAddSlotError(msg);
+      showError(msg);
       return;
     }
 
+    setAddSlotError('');
     setAddingSlot(true);
     try {
       await api.post('/slots', {
@@ -170,29 +197,37 @@ const AdminDashboard = () => {
       fetchAllData();
     } catch (error) {
       console.error('Create slot error:', error);
-      showError(error.response?.data?.message || 'Failed to create slot');
+      const msg = error.response?.data?.message || 'Failed to create slot';
+      setAddSlotError(msg);
+      showError(msg);
     } finally {
       setAddingSlot(false);
     }
   };
 
   const handleToggleSlotStatus = async (slot) => {
+    if (togglingSlotId === slot._id) return;
     const nextStatus = slot.status === 'Maintenance' ? 'Available' : 'Maintenance';
+    setTogglingSlotId(slot._id);
     try {
       await api.put(`/slots/${slot._id}`, { status: nextStatus });
       showInfo(`Slot ${slot.slotNumber} set to ${nextStatus}.`);
       fetchAllData();
     } catch (error) {
-      showError('Failed to update slot status');
+      showError(error.response?.data?.message || 'Failed to update slot status');
+    } finally {
+      setTogglingSlotId(null);
     }
   };
 
   const handleDeleteSlot = (slotId, slotNumber) => {
+    setConfirmError('');
     setConfirmAction({ type: 'deleteSlot', id: slotId, label: slotNumber });
   };
 
   const handleConfirmAction = async () => {
-    if (!confirmAction) return;
+    if (!confirmAction || confirmLoading) return;
+    setConfirmError('');
     setConfirmLoading(true);
     try {
       if (confirmAction.type === 'end') {
@@ -208,10 +243,11 @@ const AdminDashboard = () => {
       setConfirmAction(null);
     } catch (error) {
       console.error(`Admin confirm action (${confirmAction.type}) error:`, error);
-      showError(
+      const msg =
         error.response?.data?.message ||
-          (confirmAction.type === 'end' ? 'Failed to end booking' : 'Failed to delete slot')
-      );
+        (confirmAction.type === 'end' ? 'Failed to end booking' : 'Failed to delete slot');
+      setConfirmError(msg);
+      showError(msg);
     } finally {
       setConfirmLoading(false);
     }
@@ -281,11 +317,17 @@ const AdminDashboard = () => {
             <span>Occupancy: <strong className="text-emerald-400">{occupancyPercentage}%</strong> ({slots.length - availableSlotCount}/{slots.length} bays)</span>
           </div>
           <button
-            onClick={fetchAllData}
-            className="px-4 py-2 rounded-xl font-bold text-xs bg-indigo-600 hover:bg-indigo-700 text-white shadow-md transition-all flex items-center gap-2"
+            type="button"
+            onClick={() => fetchAllData(true)}
+            disabled={retrying}
+            className="px-4 py-2 rounded-xl font-bold text-xs bg-indigo-600 hover:bg-indigo-700 text-white shadow-md transition-all flex items-center gap-2 disabled:opacity-60"
           >
-            <Zap size={15} />
-            <span>Refresh Sensors</span>
+            {retrying ? (
+              <Loader2 size={15} className="animate-spin motion-reduce:animate-none shrink-0" aria-hidden="true" />
+            ) : (
+              <Zap size={15} />
+            )}
+            <span>{retrying ? 'Refreshing...' : 'Refresh Sensors'}</span>
           </button>
         </div>
       </div>
@@ -392,6 +434,7 @@ const AdminDashboard = () => {
       {/* Tab 1: Pending Approvals */}
       {activeTab === 'pending' && (
         <div className="space-y-4">
+          <InlineError message={queueError} />
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-xl font-extrabold text-slate-900 dark:text-slate-50">
@@ -461,19 +504,26 @@ const AdminDashboard = () => {
                       <button
                         type="button"
                         onClick={() => handleApprove(booking._id)}
-                        className="flex-1 py-2.5 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-colors flex items-center justify-center gap-1.5"
+                        disabled={approvingId === booking._id}
+                        className="flex-1 py-2.5 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-colors flex items-center justify-center gap-1.5 disabled:opacity-60"
                       >
-                        <Check size={16} />
-                        <span>Approve &amp; Check-In</span>
+                        {approvingId === booking._id ? (
+                          <Loader2 size={16} className="animate-spin motion-reduce:animate-none shrink-0" aria-hidden="true" />
+                        ) : (
+                          <Check size={16} />
+                        )}
+                        <span>{approvingId === booking._id ? 'Approving...' : 'Approve & Check-In'}</span>
                       </button>
 
                       <button
                         type="button"
+                        disabled={approvingId === booking._id}
                         onClick={() => {
+                          setRejectError('');
                           setRejectingBooking(booking);
                           setRejectionReason('Facility full at requested time');
                         }}
-                        className="px-4 py-2.5 rounded-xl font-bold text-xs bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-950 text-rose-600 dark:text-rose-300 border border-rose-200 dark:border-rose-900/70 transition-colors flex items-center justify-center gap-1.5"
+                        className="px-4 py-2.5 rounded-xl font-bold text-xs bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-950 text-rose-600 dark:text-rose-300 border border-rose-200 dark:border-rose-900/70 transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
                       >
                         <X size={16} />
                         <span>Reject</span>
@@ -544,7 +594,10 @@ const AdminDashboard = () => {
                       required
                       placeholder="e.g. A1-09, C2-11"
                       value={newSlot.slotNumber}
-                      onChange={(e) => setNewSlot({ ...newSlot, slotNumber: e.target.value })}
+                      onChange={(e) => {
+                        setNewSlot({ ...newSlot, slotNumber: e.target.value });
+                        if (addSlotError) setAddSlotError('');
+                      }}
                       className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono font-bold focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 uppercase outline-none"
                     />
                   </div>
@@ -611,12 +664,17 @@ const AdminDashboard = () => {
                     </div>
                   </div>
 
+                  <InlineError message={addSlotError} />
+
                   <button
                     type="submit"
                     disabled={addingSlot}
                     className="w-full mt-2 py-3 rounded-xl font-bold text-white bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600 shadow-sm disabled:opacity-50 transition-colors flex items-center justify-center gap-2"
                   >
-                    {addingSlot ? 'Adding Bay...' : 'Save & Register Slot'}
+                    {addingSlot && (
+                      <Loader2 size={16} className="animate-spin motion-reduce:animate-none shrink-0" aria-hidden="true" />
+                    )}
+                    <span>{addingSlot ? 'Adding Bay...' : 'Save & Register Slot'}</span>
                   </button>
                 </form>
               </div>
@@ -703,8 +761,9 @@ const AdminDashboard = () => {
                             <td className="px-4 py-3 whitespace-nowrap text-right space-x-1.5">
                               <button
                                 type="button"
+                                disabled={togglingSlotId === slot._id}
                                 onClick={() => handleToggleSlotStatus(slot)}
-                                className={`p-1.5 rounded-lg border text-[11px] font-bold transition-colors ${
+                                className={`p-1.5 rounded-lg border text-[11px] font-bold transition-colors disabled:opacity-50 ${
                                   slot.status === 'Maintenance' 
                                     ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100' 
                                     : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700'
@@ -712,7 +771,11 @@ const AdminDashboard = () => {
                                 title={slot.status === 'Maintenance' ? 'Reopen Slot' : 'Set to Maintenance'}
                                 aria-label={slot.status === 'Maintenance' ? `Reopen Slot ${slot.slotNumber}` : `Set Slot ${slot.slotNumber} to Maintenance`}
                               >
-                                <Wrench size={13} />
+                                {togglingSlotId === slot._id ? (
+                                  <Loader2 size={13} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                                ) : (
+                                  <Wrench size={13} />
+                                )}
                               </button>
                               <button
                                 type="button"
@@ -830,7 +893,12 @@ const AdminDashboard = () => {
       {/* Rejection Modal with presets */}
       <Modal
         isOpen={Boolean(rejectingBooking)}
-        onClose={() => setRejectingBooking(null)}
+        onClose={() => {
+          if (!rejectLoading) {
+            setRejectError('');
+            setRejectingBooking(null);
+          }
+        }}
         title="Reject Booking Request"
         maxWidth="max-w-md"
       >
@@ -874,13 +942,18 @@ const AdminDashboard = () => {
             />
           </div>
 
+          <InlineError message={rejectError} />
+
           <div className="flex items-center justify-end gap-2 pt-2">
             <Button
               type="button"
               variant="ghost"
               size="sm"
               disabled={rejectLoading}
-              onClick={() => setRejectingBooking(null)}
+              onClick={() => {
+                setRejectError('');
+                setRejectingBooking(null);
+              }}
             >
               Cancel
             </Button>
@@ -900,9 +973,15 @@ const AdminDashboard = () => {
       {/* Confirmation Modal */}
       <ConfirmModal
         isOpen={Boolean(confirmAction)}
-        onClose={() => !confirmLoading && setConfirmAction(null)}
+        onClose={() => {
+          if (!confirmLoading) {
+            setConfirmError('');
+            setConfirmAction(null);
+          }
+        }}
         onConfirm={handleConfirmAction}
         loading={confirmLoading}
+        error={confirmError}
         title={confirmAction?.type === 'end' ? 'End Parking Session' : `Delete Slot ${confirmAction?.label || ''}`}
         message={
           confirmAction?.type === 'end'

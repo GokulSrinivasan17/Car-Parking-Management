@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Copy, Check, RotateCcw } from 'lucide-react';
+import { Copy, Check, RotateCcw, AlertCircle } from 'lucide-react';
 import SparkleIcon from './SparkleIcon';
 import SafeMarkdown from './SafeMarkdown';
 
@@ -58,7 +58,20 @@ const AIMessage = ({ message, onRetry }) => {
           }
         >
           {isAssistant ? (
-            <SafeMarkdown content={message.text} />
+            message.isError ? (
+              <div className="flex items-start gap-2">
+                <AlertCircle
+                  size={15}
+                  className="text-rose-500 dark:text-rose-400 shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+                <div className="min-w-0 flex-1">
+                  <SafeMarkdown content={message.text} />
+                </div>
+              </div>
+            ) : (
+              <SafeMarkdown content={message.text} />
+            )
           ) : (
             <span className="parksmart-ai-user-text">{message.text}</span>
           )}

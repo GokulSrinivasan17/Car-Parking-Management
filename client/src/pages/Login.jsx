@@ -6,12 +6,14 @@ import { motion } from 'framer-motion';
 import { Mail, Lock, Eye, EyeOff, LogIn, Car } from 'lucide-react';
 import Input from '../components/ui/Input';
 import Button from '../components/ui/Button';
+import InlineError from '../components/feedback/InlineError';
 
 const Login = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   const { login, user } = useContext(AuthContext);
   const { showSuccess, showError } = useToast();
@@ -25,20 +27,27 @@ const Login = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (loading) return;
     if (!email || !password) {
-      showError('Please provide both email and password');
+      const msg = 'Please provide both email and password';
+      setError(msg);
+      showError(msg);
       return;
     }
 
+    setError('');
     setLoading(true);
     const res = await login(email, password);
     setLoading(false);
 
     if (res.success) {
+      setError('');
       showSuccess('Welcome back to ParkSmart!');
       // Navigate based on user role handled by useEffect or explicit
     } else {
-      showError(res.message || 'Login failed. Please check credentials.');
+      const msg = res.message || 'Login failed. Please check credentials.';
+      setError(msg);
+      showError(msg);
     }
   };
 
@@ -73,7 +82,10 @@ const Login = () => {
             required
             placeholder="name@domain.com"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              if (error) setError('');
+            }}
           />
 
           <Input
@@ -84,7 +96,10 @@ const Login = () => {
             required
             placeholder="••••••••"
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              if (error) setError('');
+            }}
             rightElement={
               <button
                 type="button"
@@ -96,6 +111,8 @@ const Login = () => {
               </button>
             }
           />
+
+          <InlineError message={error} />
 
           <Button type="submit" loading={loading} size="lg" className="w-full mt-2">
             <LogIn size={17} />

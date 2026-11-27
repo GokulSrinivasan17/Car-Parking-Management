@@ -6,6 +6,7 @@ import { motion } from 'framer-motion';
 import { User, Mail, Phone, Lock, Eye, EyeOff, UserPlus, Car } from 'lucide-react';
 import Input from '../components/ui/Input';
 import Button from '../components/ui/Button';
+import InlineError from '../components/feedback/InlineError';
 
 const Register = () => {
   const [formData, setFormData] = useState({
@@ -16,6 +17,7 @@ const Register = () => {
   });
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   const { register, user } = useContext(AuthContext);
   const { showSuccess, showError } = useToast();
@@ -29,29 +31,39 @@ const Register = () => {
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
+    if (error) setError('');
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (loading) return;
     if (!formData.name || !formData.email || !formData.password || !formData.phone) {
-      showError('Please fill out all required fields');
+      const msg = 'Please fill out all required fields';
+      setError(msg);
+      showError(msg);
       return;
     }
 
     if (formData.password.length < 6) {
-      showError('Password must be at least 6 characters');
+      const msg = 'Password must be at least 6 characters';
+      setError(msg);
+      showError(msg);
       return;
     }
 
+    setError('');
     setLoading(true);
     const res = await register(formData.name, formData.email, formData.password, formData.phone);
     setLoading(false);
 
     if (res.success) {
+      setError('');
       showSuccess('Account created successfully! Welcome to ParkSmart.');
       navigate('/dashboard');
     } else {
-      showError(res.message || 'Registration failed. Please try again.');
+      const msg = res.message || 'Registration failed. Please try again.';
+      setError(msg);
+      showError(msg);
     }
   };
 
@@ -131,6 +143,8 @@ const Register = () => {
               </button>
             }
           />
+
+          <InlineError message={error} />
 
           <Button type="submit" loading={loading} size="lg" className="w-full mt-2">
             <UserPlus size={17} />

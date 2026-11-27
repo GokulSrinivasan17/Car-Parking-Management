@@ -1,6 +1,7 @@
 import React from 'react';
 import Modal from './Modal';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, Loader2 } from 'lucide-react';
+import InlineError from '../feedback/InlineError';
 
 const ConfirmModal = ({
   isOpen,
@@ -12,6 +13,7 @@ const ConfirmModal = ({
   cancelText = 'Cancel',
   variant = 'danger', // 'danger' | 'warning' | 'primary'
   loading = false,
+  error = '',
 }) => {
   const buttonStyles = {
     danger: 'bg-rose-600 hover:bg-rose-700 text-white shadow-md shadow-rose-500/20',
@@ -35,6 +37,8 @@ const ConfirmModal = ({
           <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed pt-1">{message}</p>
         </div>
 
+        <InlineError message={error} />
+
         <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
           <button
             type="button"
@@ -48,9 +52,10 @@ const ConfirmModal = ({
             type="button"
             onClick={onConfirm}
             disabled={loading}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all disabled:opacity-50 ${buttonStyles[variant] || buttonStyles.danger}`}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all disabled:opacity-50 ${buttonStyles[variant] || buttonStyles.danger}`}
           >
-            {loading ? 'Processing...' : confirmText}
+            {loading && <Loader2 size={14} className="animate-spin motion-reduce:animate-none shrink-0" aria-hidden="true" />}
+            <span>{loading ? 'Processing...' : confirmText}</span>
           </button>
         </div>
       </div>

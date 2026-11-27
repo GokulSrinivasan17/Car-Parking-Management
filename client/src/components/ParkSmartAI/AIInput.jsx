@@ -1,4 +1,5 @@
 import React from 'react';
+import { Loader2 } from 'lucide-react';
 
 const MAX_MESSAGE_LENGTH = 1000;
 
@@ -47,23 +48,27 @@ const AIInput = ({ value, onChange, onSubmit, inputRef, isLoading = false }) => 
           type="submit"
           disabled={isSubmitDisabled}
           className="parksmart-ai-send-btn"
-          aria-label="Send message"
-          title="Send message"
+          aria-label={isLoading ? 'Sending message' : 'Send message'}
+          title={isLoading ? 'Sending...' : 'Send message'}
         >
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <line x1="22" y1="2" x2="11" y2="13" />
-            <polygon points="22 2 15 22 11 13 2 9 22 2" />
-          </svg>
+          {isLoading ? (
+            <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          ) : (
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="22" y1="2" x2="11" y2="13" />
+              <polygon points="22 2 15 22 11 13 2 9 22 2" />
+            </svg>
+          )}
         </button>
       </form>
       {charCount > 800 && (

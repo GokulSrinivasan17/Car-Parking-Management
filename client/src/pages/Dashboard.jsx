@@ -38,6 +38,7 @@ const Dashboard = () => {
   const [selectedBookingForReceipt, setSelectedBookingForReceipt] = useState(null);
   const [confirmAction, setConfirmAction] = useState(null); // { type: 'end' | 'cancel', bookingId }
   const [confirmLoading, setConfirmLoading] = useState(false);
+  const [confirmError, setConfirmError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [activeHistoryTab, setActiveHistoryTab] = useState('All'); // All, Completed, Cancelled
 
@@ -70,15 +71,18 @@ const Dashboard = () => {
   };
 
   const handleEndBooking = (bookingId) => {
+    setConfirmError('');
     setConfirmAction({ type: 'end', bookingId });
   };
 
   const handleCancelBooking = (bookingId) => {
+    setConfirmError('');
     setConfirmAction({ type: 'cancel', bookingId });
   };
 
   const handleConfirmAction = async () => {
-    if (!confirmAction) return;
+    if (!confirmAction || confirmLoading) return;
+    setConfirmError('');
     setConfirmLoading(true);
     try {
       if (confirmAction.type === 'end') {
@@ -94,10 +98,11 @@ const Dashboard = () => {
       setConfirmAction(null);
     } catch (error) {
       console.error(`Error performing ${confirmAction.type} action:`, error);
-      showError(
+      const msg =
         error.response?.data?.message ||
-          (confirmAction.type === 'end' ? 'Failed to end booking session' : 'Failed to cancel booking request')
-      );
+        (confirmAction.type === 'end' ? 'Failed to end booking session' : 'Failed to cancel booking request');
+      setConfirmError(msg);
+      showError(msg);
     } finally {
       setConfirmLoading(false);
     }
@@ -457,9 +462,15 @@ const Dashboard = () => {
       {/* Confirmation Modal */}
       <ConfirmModal
         isOpen={Boolean(confirmAction)}
-        onClose={() => !confirmLoading && setConfirmAction(null)}
+        onClose={() => {
+          if (!confirmLoading) {
+            setConfirmError('');
+            setConfirmAction(null);
+          }
+        }}
         onConfirm={handleConfirmAction}
         loading={confirmLoading}
+        error={confirmError}
         title={confirmAction?.type === 'end' ? 'End Parking Session' : 'Cancel Booking Request'}
         message={
           confirmAction?.type === 'end'
