@@ -3,8 +3,8 @@ import { Car } from 'lucide-react';
 
 /**
  * BrandedLoader
- * Subtle, parking-themed loading indicator supporting light/dark themes
- * and prefers-reduced-motion.
+ * Parking-themed loading indicator with a car driving in circular motion
+ * around a roundabout track, supporting light/dark themes and prefers-reduced-motion.
  */
 const BrandedLoader = ({ message = 'Loading ParkSmart...', fullHeight = true }) => {
   return (
@@ -15,19 +15,30 @@ const BrandedLoader = ({ message = 'Loading ParkSmart...', fullHeight = true }) 
         fullHeight ? 'min-h-[65vh]' : 'py-12'
       } flex flex-col items-center justify-center px-4 text-center`}
     >
-      <div className="relative flex items-center justify-center w-16 h-16 mb-4">
-        {/* Outer parking bay ring */}
+      <div className="relative flex items-center justify-center w-20 h-20 mb-5">
+        {/* Circular roundabout track */}
         <div
           aria-hidden="true"
-          className="absolute inset-0 rounded-2xl border-2 border-indigo-200 dark:border-indigo-900/70"
+          className="absolute inset-0 rounded-full border-2 border-dashed border-indigo-200 dark:border-indigo-800/80"
         />
+
+        {/* Center Parking 'P' Hub */}
         <div
           aria-hidden="true"
-          className="absolute inset-0 rounded-2xl border-2 border-transparent border-t-indigo-600 dark:border-t-indigo-400 animate-spin motion-reduce:animate-none"
-        />
-        {/* Inner car badge */}
-        <div className="w-11 h-11 rounded-xl bg-indigo-600 dark:bg-indigo-500 text-white flex items-center justify-center shadow-sm">
-          <Car size={22} className="motion-safe:animate-pulse motion-reduce:animate-none" aria-hidden="true" />
+          className="w-9 h-9 rounded-full bg-indigo-50 dark:bg-indigo-950/70 border border-indigo-200/80 dark:border-indigo-800/70 text-indigo-600 dark:text-indigo-400 font-extrabold text-sm flex items-center justify-center select-none"
+        >
+          P
+        </div>
+
+        {/* Orbiting Car driving clockwise along the circular track */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 animate-spin motion-reduce:animate-none"
+          style={{ animationDuration: '1.6s' }}
+        >
+          <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-indigo-600 dark:bg-indigo-500 text-white flex items-center justify-center shadow-md shadow-indigo-500/30">
+            <Car size={15} aria-hidden="true" />
+          </div>
         </div>
       </div>
 
