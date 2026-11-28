@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import SlotCard from '../components/parking/SlotCard';
 import BookingModal from '../components/parking/BookingModal';
-import { SlotGridSkeleton, StatCardsSkeleton, Skeleton } from '../components/feedback/Skeleton';
+import BrandedLoader from '../components/feedback/BrandedLoader';
 import ErrorState from '../components/feedback/ErrorState';
 import EmptyState from '../components/feedback/EmptyState';
 import useVisibilityPolling from '../hooks/useVisibilityPolling';
@@ -79,18 +79,7 @@ const BookingPage = () => {
   };
 
   if (loading) {
-    return (
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-10 space-y-8" aria-label="Loading parking bays">
-        <div className="max-w-xl mx-auto space-y-3 flex flex-col items-center">
-          <Skeleton className="h-6 w-44 rounded-full" />
-          <Skeleton className="h-10 w-72 rounded-xl" />
-          <Skeleton className="h-4 w-80 rounded-md" />
-        </div>
-        <StatCardsSkeleton count={4} />
-        <Skeleton className="h-28 w-full rounded-2xl" />
-        <SlotGridSkeleton count={12} />
-      </div>
-    );
+    return <BrandedLoader message="Loading parking bays..." />;
   }
 
   if (fetchError) {

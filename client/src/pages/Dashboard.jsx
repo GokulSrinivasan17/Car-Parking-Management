@@ -21,7 +21,7 @@ import StatCard from '../components/common/StatCard';
 import ConfirmModal from '../components/common/ConfirmModal';
 import LiveParkingPass from '../components/parking/LiveParkingPass';
 import ReceiptModal from '../components/parking/ReceiptModal';
-import { DashboardSkeleton } from '../components/feedback/Skeleton';
+import BrandedLoader from '../components/feedback/BrandedLoader';
 import ErrorState from '../components/feedback/ErrorState';
 import EmptyState from '../components/feedback/EmptyState';
 import useVisibilityPolling from '../hooks/useVisibilityPolling';
@@ -109,7 +109,7 @@ const Dashboard = () => {
   };
 
   if (loading) {
-    return <DashboardSkeleton />;
+    return <BrandedLoader message="Loading your dashboard..." />;
   }
 
   if (fetchError) {

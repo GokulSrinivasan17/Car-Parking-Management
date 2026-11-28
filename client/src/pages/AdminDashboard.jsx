@@ -29,7 +29,7 @@ import Modal from '../components/common/Modal';
 import ConfirmModal from '../components/common/ConfirmModal';
 import LiveParkingPass from '../components/parking/LiveParkingPass';
 import ReceiptModal from '../components/parking/ReceiptModal';
-import { AdminDashboardSkeleton } from '../components/feedback/Skeleton';
+import BrandedLoader from '../components/feedback/BrandedLoader';
 import ErrorState from '../components/feedback/ErrorState';
 import InlineError from '../components/feedback/InlineError';
 import Button from '../components/ui/Button';
@@ -254,7 +254,7 @@ const AdminDashboard = () => {
   };
 
   if (loading) {
-    return <AdminDashboardSkeleton />;
+    return <BrandedLoader message="Loading Admin Console..." />;
   }
 
   if (fetchError) {
